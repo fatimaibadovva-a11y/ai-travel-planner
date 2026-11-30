@@ -1,0 +1,5 @@
+city_id,country_code,name,lat,lon,timezone,bbox_min_lat,bbox_max_lat,bbox_min_lon,bbox_max_lon,osm_place_node,osm_boundary_relation,source,last_updated
+1,AZ,Baku,40.3755885,49.8328009,Asia/Baku,40.2983937,40.4413231,49.7597276,50.0013381,2117350415,2415335,OpenStreetMap contributors (ODbL) via Overpass API,2026-11-30
+2,AZ,Sheki,41.2032217,47.1803267,Asia/Baku,41.1223715,41.2425135,47.1342067,47.2162014,227109482,3912204,OpenStreetMap contributors (ODbL) via Overpass API,2026-11-30
+3,AZ,Gabala,40.9785932,47.8489094,Asia/Baku,40.6660786,41.2219088,47.5453249,48.0740841,244311735,3764572,OpenStreetMap contributors (ODbL) via Overpass API,2026-11-30
+4,GE,Tbilisi,41.6934591,44.8014495,Asia/Tbilisi,41.6177901,41.8438777,44.5962016,45.0172908,1614277087,1996871,OpenStreetMap contributors (ODbL) via Overpass API,2026-11-30

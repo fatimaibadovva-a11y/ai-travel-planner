@@ -1,0 +1,25 @@
+city_id,alias,language,source
+1,Bakı,,OpenStreetMap contributors (ODbL) via Overpass API
+1,Baku,en,OpenStreetMap contributors (ODbL) via Overpass API
+1,Баку,ru,OpenStreetMap contributors (ODbL) via Overpass API
+1,ბაქო,ka,OpenStreetMap contributors (ODbL) via Overpass API
+1,Bakü,tr,OpenStreetMap contributors (ODbL) via Overpass API
+1,Baki,az,manual spelling
+1,Baky,en,manual spelling
+2,Şəki,,OpenStreetMap contributors (ODbL) via Overpass API
+2,Sheki,en,OpenStreetMap contributors (ODbL) via Overpass API
+2,Шеки,ru,OpenStreetMap contributors (ODbL) via Overpass API
+2,შაქი,ka,OpenStreetMap contributors (ODbL) via Overpass API
+2,Şeki,tr,OpenStreetMap contributors (ODbL) via Overpass API
+2,Shaki,,OpenStreetMap contributors (ODbL) via Overpass API
+2,Seki,az,manual spelling
+2,Nukha,en,manual spelling
+3,Gabala,en,OpenStreetMap contributors (ODbL) via Overpass API
+3,Qəbələ,az,OpenStreetMap contributors (ODbL) via Overpass API
+3,Габала,ru,OpenStreetMap contributors (ODbL) via Overpass API
+3,Qebele,az,manual spelling
+3,Qabala,en,manual spelling
+4,თბილისი,,OpenStreetMap contributors (ODbL) via Overpass API
+4,Tbilisi,en,OpenStreetMap contributors (ODbL) via Overpass API
+4,Тбилиси,ru,OpenStreetMap contributors (ODbL) via Overpass API
+4,Tiflis,tr,OpenStreetMap contributors (ODbL) via Overpass API

@@ -1,0 +1,11 @@
+category,description,osm_selectors,indoor_outdoor,default_visit_duration_min
+museum,Museums,tourism=museum,indoor,90
+gallery,Art galleries,tourism=gallery,indoor,60
+historic_site,"Castles, fortresses, palaces, monuments and ruins",historic=castle|historic=fort|historic=palace|historic=monument|historic=ruins|historic=archaeological_site,mixed,45
+place_of_worship,Notable mosques churches and temples,amenity=place_of_worship,indoor,30
+attraction,Other tourist attractions,tourism=attraction,mixed,60
+viewpoint,Viewpoints,tourism=viewpoint,outdoor,30
+park,Parks and gardens,leisure=park|leisure=garden,outdoor,60
+waterfall,Waterfalls,natural=waterfall,outdoor,60
+zoo,Zoos,tourism=zoo,outdoor,120
+theme_park,Theme and amusement parks,tourism=theme_park,outdoor,180
