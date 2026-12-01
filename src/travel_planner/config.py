@@ -15,6 +15,8 @@ from dotenv import load_dotenv
 class Settings:
     database_path: Path
     log_dir: Path
+    open_meteo_base_url: str
+    osrm_base_url: str
     http_timeout_seconds: float
     http_max_retries: int
     agent_recursion_limit: int
@@ -37,6 +39,8 @@ def load_settings(env_file: str | Path | None = ".env") -> Settings:
     return Settings(
         database_path=Path(_get("DATABASE_PATH", "data/travel_planner.db")),
         log_dir=Path(_get("LOG_DIR", "logs")),
+        open_meteo_base_url=_get("OPEN_METEO_BASE_URL", "https://api.open-meteo.com/v1"),
+        osrm_base_url=_get("OSRM_BASE_URL", "https://router.project-osrm.org"),
         http_timeout_seconds=float(_get("HTTP_TIMEOUT_SECONDS", "10")),
         http_max_retries=int(_get("HTTP_MAX_RETRIES", "3")),
         agent_recursion_limit=int(_get("AGENT_RECURSION_LIMIT", "50")),

@@ -50,7 +50,7 @@ Each task ends with: checkbox ticked, row in `docs/PROGRESS.md`, `ruff check . &
   price × travelers × `MEALS_PER_DAY` × days (use plan's restaurants, else city average); activities = price_max × travelers;
   transport = total km between consecutive places × `TAXI_PRICE_PER_KM`. Use `Decimal`.
 - Define `TripPlan` / `DayPlan` / `PlanItem` (place_id, day, order, time_slot) in `domain/` if no existing model fits.
-- [ ] `tools/registry.py`: list of all tools and `export_schemas()` → `[{name, description, inputSchema}]` (MCP shape).
+- [x] `tools/registry.py`: list of all tools and `export_schemas()` → `[{name, description, inputSchema}]` (MCP shape).
 - Tests: weather (respx mock + 1 live), search_places (filter + empty), distance (OSRM mock + haversine fallback),
   estimate_cost (known numbers), validate_budget (over/under), update_trip_day (other days equal).
 

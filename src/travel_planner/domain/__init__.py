@@ -22,6 +22,7 @@ from travel_planner.domain.cost import CostBreakdown, CostLineItem
 from travel_planner.domain.errors import ErrorCode, ToolError
 from travel_planner.domain.itinerary import Itinerary, ItineraryDay, ItineraryItem
 from travel_planner.domain.place import Place
+from travel_planner.domain.plan import DayPlan, PlanItem, TimeSlot, TripPlan
 from travel_planner.domain.pricing import PriceEstimate, PriceKind, PriceTier, PriceUnit
 from travel_planner.domain.reference import BoundingBox, City, Country, Currency
 from travel_planner.domain.route import RouteLeg
@@ -41,6 +42,7 @@ __all__ = [
     "CountryCode",
     "Currency",
     "CurrencyCode",
+    "DayPlan",
     "DestinationRequest",
     "DomainModel",
     "ErrorCode",
@@ -55,6 +57,7 @@ __all__ = [
     "Money",
     "Pace",
     "Place",
+    "PlanItem",
     "PriceEstimate",
     "PriceKind",
     "PriceStatus",
@@ -63,8 +66,10 @@ __all__ = [
     "RouteLeg",
     "RouteProfile",
     "Severity",
+    "TimeSlot",
     "Timezone",
     "ToolError",
+    "TripPlan",
     "TripRequest",
     "ValidationIssue",
     "ValidationResult",

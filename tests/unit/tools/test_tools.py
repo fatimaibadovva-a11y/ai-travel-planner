@@ -1,0 +1,233 @@
+"""Task 1.3 tool tests. HTTP is mocked with respx; the DB is a seeded temp file (see conftest)."""
+
+import json
+from datetime import date, timedelta
+from decimal import Decimal
+from pathlib import Path
+
+import httpx
+import pytest
+import respx
+
+from tests.unit.tools.conftest import METEO, OSRM
+from travel_planner.domain import DayPlan, Place, PlanItem, TripPlan
+from travel_planner.tools.cost import (
+    BudgetCheck,
+    CostItem,
+    ValidateBudgetInput,
+    calculate_cost,
+    check_budget,
+)
+from travel_planner.tools.distance import distance
+from travel_planner.tools.places import search_places
+from travel_planner.tools.plan_update import UpdateTripDayInput, replace_day
+from travel_planner.tools.registry import ALL_TOOLS, export_schemas
+from travel_planner.tools.weather import GetWeatherInput, fetch_weather, get_weather
+
+# --- get_weather ---------------------------------------------------------------------------------
+
+
+@respx.mock
+def test_weather_returns_real_values_flags_bad_days_and_horizon() -> None:
+    today = date(2026, 12, 2)
+    respx.get(f"{METEO}/forecast").mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "daily": {
+                    "time": ["2026-12-16", "2026-12-17"],
+                    "temperature_2m_max": [8.1, 6.4],
+                    "temperature_2m_min": [1.0, -0.5],
+                    "precipitation_probability_max": [20, 85],
+                    "precipitation_sum": [0.0, 7.2],
+                    "weather_code": [3, 63],
+                }
+            },
+        )
+    )
+    args = GetWeatherInput(
+        city="Qəbələ", start_date=date(2026, 12, 16), end_date=date(2026, 12, 19)
+    )
+
+    result = fetch_weather(args, today=today)
+
+    assert result.city == "Gabala" and result.source == "Open-Meteo"
+    assert [(d.temp_max_c, d.is_bad_weather) for d in result.days] == [(8.1, False), (6.4, True)]
+    assert result.out_of_horizon_dates == [date(2026, 12, 18), date(2026, 12, 19)]
+
+
+@respx.mock
+def test_weather_provider_failure_returns_tool_error_and_logs_it(tool_env: Path) -> None:
+    respx.get(f"{METEO}/forecast").mock(return_value=httpx.Response(503))
+    start = date.today() + timedelta(days=1)
+
+    result = get_weather.invoke({"city": "Baku", "start_date": start, "end_date": start})
+
+    assert result["code"] == "provider_unavailable" and result["retryable"] is True
+    log = json.loads(
+        (tool_env / "logs" / "agent.jsonl").read_text(encoding="utf-8").splitlines()[-1]
+    )
+    assert (log["tool"], log["status"]) == ("get_weather", "error")
+
+
+@pytest.mark.live
+def test_weather_live_open_meteo(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("OPEN_METEO_BASE_URL", "https://api.open-meteo.com/v1")
+    start = date.today() + timedelta(days=1)
+    result = get_weather.invoke({"city": "Baku", "start_date": start, "end_date": start})
+    assert result["source"] == "Open-Meteo" and len(result["days"]) == 1
+
+
+# --- search_places -------------------------------------------------------------------------------
+
+
+def test_search_places_applies_category_indoor_and_price_filters() -> None:
+    result = search_places.invoke(
+        {"city": "Gabala", "category": "attraction", "indoor_outdoor": "indoor", "max_price": 10}
+    )
+    places = result["places"]
+    assert places and all(p["indoor_outdoor"] in ("indoor", "mixed") for p in places)
+    assert all(Decimal(p["price_max"]) <= 10 for p in places)
+
+
+def test_search_places_empty_result_is_explicit() -> None:
+    result = search_places.invoke({"city": "Baku", "category": "hotel", "max_price": 1})
+    assert result["places"] == []
+    assert result["message"] == "no places matched"
+    assert result["filters"]["max_price"] == 1
+
+
+# --- distance ------------------------------------------------------------------------------------
+
+
+@respx.mock
+def test_distance_uses_osrm_road_distance() -> None:
+    respx.get(url__startswith=f"{OSRM}/route/v1/driving/").mock(
+        return_value=httpx.Response(
+            200, json={"code": "Ok", "routes": [{"distance": 4321.0, "duration": 600.0}]}
+        )
+    )
+    result = distance.invoke({"from_place_id": 1, "to_place_id": 2})
+    assert (result["distance_km"], result["duration_min"]) == (4.32, 10.0)
+    assert (result["method"], result["approximate"]) == ("osrm", False)
+
+
+@respx.mock
+def test_distance_falls_back_to_labelled_haversine() -> None:
+    respx.get(url__startswith=f"{OSRM}/route/v1/driving/").mock(return_value=httpx.Response(500))
+    result = distance.invoke({"from_place_id": 1, "to_place_id": 2})
+    assert (result["method"], result["approximate"]) == ("haversine", True)
+    assert result["distance_km"] > 0
+
+
+# --- estimate_cost and validate_budget ----------------------------------------------------------
+
+
+def place(place_id: int, category: str, price_max: str) -> Place:
+    return Place.model_validate(
+        {
+            "place_id": place_id,
+            "city_id": 1,
+            "name": f"{category} {place_id}",
+            "category": category,
+            "location": {"lat": 40.37, "lon": 49.83},
+            "indoor_outdoor": "indoor",
+            "estimated_price_min": "0",
+            "estimated_price_max": price_max,
+            "currency": "AZN",
+            "estimated_visit_duration_min": 60,
+            "source": "test",
+            "last_updated": "2026-12-01",
+        }
+    )
+
+
+def two_day_plan() -> TripPlan:
+    day1 = DayPlan(
+        day_number=1,
+        items=(
+            PlanItem(place_id=2, day=1, order=0, time_slot="afternoon"),
+            PlanItem(place_id=3, day=1, order=1, time_slot="evening"),
+        ),
+    )
+    day2 = DayPlan(day_number=2, items=(PlanItem(place_id=3, day=2, order=0, time_slot="morning"),))
+    return TripPlan(city="Baku", start_date=date(2026, 12, 10), hotel_place_id=1, days=(day1, day2))
+
+
+def test_estimate_cost_with_known_numbers() -> None:
+    places = {
+        1: place(1, "hotel", "100"),
+        2: place(2, "attraction", "10"),
+        3: place(3, "restaurant", "20"),
+    }
+
+    cost = calculate_cost(
+        two_day_plan(),
+        travelers=3,
+        places=places,
+        legs={(2, 3): (Decimal("5"), False)},
+        city_restaurants=[],
+        meals_per_day=3,
+        taxi_price_per_km=Decimal("0.8"),
+    )
+
+    assert cost.accommodation == Decimal("200.00")  # 100 × 1 night × 2 rooms (3 travelers)
+    assert cost.meals == Decimal("360.00")  # 20 × 3 travelers × 3 meals × 2 days
+    assert cost.activities == Decimal("30.00")  # 10 × 3 travelers
+    assert cost.transport == Decimal("4.00")  # 5 km × 0.8
+    assert cost.total == Decimal("594.00") and cost.is_estimate
+
+
+def test_validate_budget_over_and_under() -> None:
+    items = [
+        CostItem(category="accommodation", description="hotel", amount=Decimal("300")),
+        CostItem(category="meals", description="meals", amount=Decimal("150")),
+        CostItem(category="transport", description="taxi", amount=Decimal("10")),
+        CostItem(category="activities", description="museum", amount=Decimal("20")),
+    ]
+    over: BudgetCheck = check_budget(
+        ValidateBudgetInput(
+            total=Decimal("480"), budget=Decimal("400"), currency="AZN", items=items
+        )
+    )
+    under = check_budget(
+        ValidateBudgetInput(total=Decimal("380"), budget=Decimal("400"), currency="azn")
+    )
+
+    assert (over.within_budget, over.excess) == (False, Decimal("80.00"))
+    assert [i.amount for i in over.top_cost_items] == [
+        Decimal("300"),
+        Decimal("150"),
+        Decimal("20"),
+    ]
+    assert (under.within_budget, under.remaining, under.currency) == (True, Decimal("20.00"), "AZN")
+
+
+# --- update_trip_day -----------------------------------------------------------------------------
+
+
+def test_update_trip_day_keeps_other_days_equal() -> None:
+    plan = two_day_plan()
+    third = DayPlan(
+        day_number=3, items=(PlanItem(place_id=2, day=3, order=0, time_slot="morning"),)
+    )
+    plan = plan.model_copy(update={"days": (*plan.days, third)})
+    new_day_2 = DayPlan(
+        day_number=2, items=(PlanItem(place_id=2, day=2, order=0, time_slot="evening"),)
+    )
+
+    updated = replace_day(UpdateTripDayInput(plan=plan, day_number=2, new_day=new_day_2))
+
+    assert updated.days[0] == plan.days[0] and updated.days[2] == plan.days[2]
+    assert updated.days[1] == new_day_2 != plan.days[1]
+    assert updated.model_copy(update={"days": plan.days}) == plan  # nothing else changed
+
+
+# --- registry ------------------------------------------------------------------------------------
+
+
+def test_registry_exports_mcp_shaped_schemas() -> None:
+    schemas = export_schemas()
+    assert [s["name"] for s in schemas] == [t.name for t in ALL_TOOLS]
+    assert len(schemas) == 6
+    assert all(s["description"] and s["inputSchema"]["type"] == "object" for s in schemas)
