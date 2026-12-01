@@ -15,7 +15,7 @@ Each task ends with: checkbox ticked, row in `docs/PROGRESS.md`, `ruff check . &
 ## Day 1 — Dec 2: data and tools
 
 ### 1.1 Sample places
-- [ ] Create `data/seed/places.json`: **54 places, 18 per city** for Baku, Gabala, Sheki;
+- [x] Create `data/seed/places.json`: **54 places, 18 per city** for Baku, Gabala, Sheki;
       per city 4 `hotel`, 6 `restaurant`, 8 `attraction`.
 - Names and coordinates: for Baku and Sheki use real places from `data/raw/overpass/*.json`;
   for Gabala use well-known places with approximate coordinates inside the city bbox from `cities.csv`.
@@ -24,7 +24,7 @@ Each task ends with: checkbox ticked, row in `docs/PROGRESS.md`, `ruff check . &
   source ("sample_data" or "OpenStreetMap (ODbL)"), last_updated`.
 - Prices are sample estimates: hotel = per night per room, restaurant = per person per meal,
   attraction = per person (0 allowed). Mix of cheap and expensive options so the budget loop has something to swap.
-- [ ] Extend `scripts/seed_db.py` to load `places.json` (validate with Pydantic, skip duplicates by name+city,
+- [x] Extend `scripts/seed_db.py` to load `places.json` (validate with Pydantic, skip duplicates by name+city,
   UTF-8, Azerbaijani letters kept). Test: loads 54 rows into a temp DB, all coordinates inside their city bbox.
 
 ### 1.2 Infra

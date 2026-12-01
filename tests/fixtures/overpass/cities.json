@@ -1,6 +1,0 @@
-{"elements": [
-  {"type": "node", "id": 101, "lat": 40.0, "lon": 49.0, "tags": {"name": "Alfa", "name:en": "Alpha", "name:az": "Alfa"}},
-  {"type": "node", "id": 102, "lat": 41.7, "lon": 44.8, "tags": {"name": "ბეტა", "name:en": "Beta", "name:ka": "ბეტა"}},
-  {"type": "relation", "id": 201, "bounds": {"minlat": 39.9, "minlon": 48.9, "maxlat": 40.1, "maxlon": 49.1}, "tags": {"name": "Alfa"}},
-  {"type": "relation", "id": 202, "bounds": {"minlat": 41.6, "minlon": 44.7, "maxlat": 41.8, "maxlon": 44.9}, "tags": {"name": "ბეტა"}}
-]}

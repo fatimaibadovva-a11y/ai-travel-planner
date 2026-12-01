@@ -1,3 +1,0 @@
-city_id,country_code,name,lat,lon,timezone,bbox_min_lat,bbox_max_lat,bbox_min_lon,bbox_max_lon,osm_place_node,osm_boundary_relation,source,last_updated
-1,AZ,Alpha,40.0,49.0,Asia/Baku,39.9,40.1,48.9,49.1,101,201,test fixture,2026-11-30
-2,GE,Beta,41.7,44.8,Asia/Tbilisi,41.6,41.8,44.7,44.9,102,202,test fixture,2026-11-30

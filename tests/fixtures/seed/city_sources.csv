@@ -1,3 +1,0 @@
-city_id,country_code,osm_place_node,osm_boundary_relation,timezone,extra_aliases,notes
-1,AZ,101,201,Asia/Baku,Alfaa:az,test fixture
-2,GE,102,202,Asia/Tbilisi,,test fixture

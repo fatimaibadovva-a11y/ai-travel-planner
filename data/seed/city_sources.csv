@@ -1,5 +1,0 @@
-city_id,country_code,osm_place_node,osm_boundary_relation,timezone,extra_aliases,notes
-1,AZ,2117350415,2415335,Asia/Baku,Baki:az|Baky:en,Baku city boundary
-2,AZ,227109482,3912204,Asia/Baku,Shaki:en|Seki:az|Nukha:en,Sheki administrative territory
-3,AZ,244311735,3764572,Asia/Baku,Qəbələ:az|Qebele:az|Qabala:en,No separate town boundary in OSM; Qabala District boundary used (main sights are outside the town)
-4,GE,1614277087,1996871,Asia/Tbilisi,Tiflis:az,Tbilisi city boundary
