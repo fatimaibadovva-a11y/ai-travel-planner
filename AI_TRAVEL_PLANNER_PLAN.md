@@ -28,10 +28,10 @@ Each task ends with: checkbox ticked, row in `docs/PROGRESS.md`, `ruff check . &
   UTF-8, Azerbaijani letters kept). Test: loads 54 rows into a temp DB, all coordinates inside their city bbox.
 
 ### 1.2 Infra
-- [ ] `observability/logger.py`: `log_event(run_id, tool, args, duration_ms, status, error=None)` → appends JSONL to `logs/agent.jsonl`.
-- [ ] `tools/_http.py`: `get_json(url, params)` with timeout from `.env`, 3 retries, exponential backoff; raises a typed error used to build `ToolError`.
-- [ ] `agent/limits.py`: read `AGENT_RECURSION_LIMIT`, `MAX_TOOL_CALLS`, `MAX_TOKENS_PER_TASK`, `MAX_OPTIMIZATION_ROUNDS` from settings.
-- [ ] `.env.example`: add `MAX_TOOL_CALLS=25`, `MAX_TOKENS_PER_TASK=60000`, `TAXI_PRICE_PER_KM=0.8`,
+- [x] `observability/logger.py`: `log_event(run_id, tool, args, duration_ms, status, error=None)` → appends JSONL to `logs/agent.jsonl`.
+- [x] `tools/_http.py`: `get_json(url, params)` with timeout from `.env`, 3 retries, exponential backoff; raises a typed error used to build `ToolError`.
+- [x] `agent/limits.py`: read `AGENT_RECURSION_LIMIT`, `MAX_TOOL_CALLS`, `MAX_TOKENS_PER_TASK`, `MAX_OPTIMIZATION_ROUNDS` from settings.
+- [x] `.env.example`: add `MAX_TOOL_CALLS=25`, `MAX_TOKENS_PER_TASK=60000`, `TAXI_PRICE_PER_KM=0.8`,
   `MEALS_PER_DAY=3`, `GROQ_API_KEY=`, `OPENROUTER_API_KEY=`, `OPENAI_API_KEY=`, and model keys
   `MODEL_CLAUDE=`, `MODEL_SECOND=`, `MODEL_OPEN=` (empty values). Remove `FX_BASE_URL` and `OLLAMA_BASE_URL`.
 

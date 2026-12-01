@@ -5,20 +5,44 @@ Only settings that existing code uses are defined here; more are added by the ta
 
 import os
 from dataclasses import dataclass
+from decimal import Decimal
 from pathlib import Path
 
 from dotenv import load_dotenv
-
-DEFAULT_DATABASE_PATH = "data/travel_planner.db"
 
 
 @dataclass(frozen=True)
 class Settings:
     database_path: Path
+    log_dir: Path
+    http_timeout_seconds: float
+    http_max_retries: int
+    agent_recursion_limit: int
+    max_tool_calls: int
+    max_tokens_per_task: int
+    max_optimization_rounds: int
+    taxi_price_per_km: Decimal
+    meals_per_day: int
+
+
+def _get(name: str, default: str) -> str:
+    """An environment value, or ``default`` when it is missing or empty."""
+    return os.environ.get(name) or default
 
 
 def load_settings(env_file: str | Path | None = ".env") -> Settings:
     """Read settings. Values already in the environment win over values in ``env_file``."""
     if env_file is not None:
         load_dotenv(env_file, override=False)
-    return Settings(database_path=Path(os.environ.get("DATABASE_PATH") or DEFAULT_DATABASE_PATH))
+    return Settings(
+        database_path=Path(_get("DATABASE_PATH", "data/travel_planner.db")),
+        log_dir=Path(_get("LOG_DIR", "logs")),
+        http_timeout_seconds=float(_get("HTTP_TIMEOUT_SECONDS", "10")),
+        http_max_retries=int(_get("HTTP_MAX_RETRIES", "3")),
+        agent_recursion_limit=int(_get("AGENT_RECURSION_LIMIT", "50")),
+        max_tool_calls=int(_get("MAX_TOOL_CALLS", "25")),
+        max_tokens_per_task=int(_get("MAX_TOKENS_PER_TASK", "60000")),
+        max_optimization_rounds=int(_get("MAX_OPTIMIZATION_ROUNDS", "3")),
+        taxi_price_per_km=Decimal(_get("TAXI_PRICE_PER_KM", "0.8")),
+        meals_per_day=int(_get("MEALS_PER_DAY", "3")),
+    )
