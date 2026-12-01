@@ -32,3 +32,6 @@ data/raw/
 
 # Local tool config
 .claude/
+
+# Eval tool logs (results/*.jsonl are kept)
+eval/results/*_logs/

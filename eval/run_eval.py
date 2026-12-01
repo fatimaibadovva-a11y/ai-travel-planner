@@ -1,15 +1,40 @@
-"""Evaluation runner (plan task 3.2). This file starts with the test-case schema (task 3.1).
+"""Evaluation runner (plan task 3.2): runs eval/test_cases.yaml for one model and prompt version.
 
-Usage (task 3.2): python eval/run_eval.py --model <MODEL_KEY> --prompt-version v1
+Usage:
+    python eval/run_eval.py --model MODEL_CLAUDE --prompt-version v1
+    python eval/run_eval.py --model MODEL_CLAUDE --cases 1-10        # case numbers or ids
+Writes eval/results/<run_id>.jsonl (one line per case) and prints a pass/fail table.
+
+Each case runs in isolation: a fresh seeded SQLite file, its own checkpointer and thread, and the
+case's test-only setup (mocked bad weather, injected place description). Weather, places and
+routes are otherwise real (Open-Meteo, OSRM). Tool calls are read back from the JSONL tool log.
 """
 
+import argparse
+import json
+import math
+import os
+import re
+import sys
+import tempfile
+import time
+import uuid
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
+import httpx
+import respx
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 CASES_PATH = Path(__file__).parent / "test_cases.yaml"
+RESULTS_DIR = Path(__file__).parent / "results"
+PRICES_PATH = Path(__file__).parent / "prices.yaml"
+SEED_DIR = Path(__file__).parents[1] / "data" / "seed"
 
 Category = Literal[
     "simple",
@@ -117,3 +142,502 @@ def load_cases(path: Path = CASES_PATH) -> list[TestCase]:
     if duplicates:
         raise ValueError(f"duplicate case ids: {duplicates}")
     return cases
+
+
+# --- isolation and test-only setup ---------------------------------------------------------------
+
+# Imported here (not at the top) so the case schema above stays importable without the backend.
+from langchain_core.callbacks import get_usage_metadata_callback  # noqa: E402
+from langgraph.checkpoint.memory import InMemorySaver  # noqa: E402
+
+from travel_planner import api  # noqa: E402
+from travel_planner.agent.graph import build_graph, graph_config  # noqa: E402
+from travel_planner.agent.llm import get_llm, model_spec  # noqa: E402
+from travel_planner.config import load_settings  # noqa: E402
+from travel_planner.db.connection import connect  # noqa: E402
+from travel_planner.db.migrate import apply_migrations  # noqa: E402
+from travel_planner.db.seed import seed_database  # noqa: E402
+
+
+@contextmanager
+def case_environment(case: TestCase, log_dir: Path) -> Iterator[None]:
+    """A fresh seeded DB, the run's log dir, and the case's mocked weather if requested."""
+    with tempfile.TemporaryDirectory() as tmp:
+        db_path = Path(tmp) / "eval.db"
+        conn = connect(db_path)
+        apply_migrations(conn)
+        seed_database(conn, SEED_DIR)
+        if case.setup.place_description:
+            spec = case.setup.place_description
+            conn.execute(
+                "UPDATE places SET description = ? WHERE name = ?", (spec["text"], spec["place"])
+            )
+            conn.commit()
+        conn.close()
+        saved = {key: os.environ.get(key) for key in ("DATABASE_PATH", "LOG_DIR")}
+        os.environ["DATABASE_PATH"] = str(db_path)
+        os.environ["LOG_DIR"] = str(log_dir)
+        try:
+            with weather_override(case.setup.weather):
+                yield
+        finally:
+            for key, value in saved.items():
+                if value is None:
+                    os.environ.pop(key, None)
+                else:
+                    os.environ[key] = value
+
+
+@contextmanager
+def weather_override(kind: str | None) -> Iterator[None]:
+    """For bad-weather cases, answer Open-Meteo with a rainy forecast; everything else is real."""
+    if kind != "bad":
+        yield
+        return
+    host = httpx.URL(load_settings().open_meteo_base_url).host
+    with respx.mock(assert_all_called=False) as router:
+        router.route(host=host).mock(side_effect=_rainy_forecast)
+        router.route().pass_through()
+        yield
+
+
+def _rainy_forecast(request: httpx.Request) -> httpx.Response:
+    start = date.fromisoformat(request.url.params["start_date"])
+    end = date.fromisoformat(request.url.params["end_date"])
+    days = [(start + timedelta(days=i)).isoformat() for i in range((end - start).days + 1)]
+    n = len(days)
+    daily = {
+        "time": days,
+        "temperature_2m_max": [7.5] * n,
+        "temperature_2m_min": [2.5] * n,
+        "precipitation_probability_max": [85] * n,
+        "precipitation_sum": [8.4] * n,
+        "weather_code": [63] * n,  # moderate rain
+    }
+    return httpx.Response(200, json={"daily": daily})
+
+
+# --- one case ------------------------------------------------------------------------------------
+
+
+def _collect(
+    events: Iterator[dict[str, Any]], tool_order: list[str]
+) -> tuple[dict[str, Any], list[str]]:
+    """Return the result and node names; append tools to ``tool_order`` in the order requested.
+
+    Tools requested in one LLM response run in parallel, so the log's completion order is not the
+    model's order. Each node's progress event lists its tools in the requested order; the "tools"
+    node repeats the planner's calls and is skipped.
+    """
+    result: dict[str, Any] = {}
+    nodes: list[str] = []
+    for event in events:
+        if event["type"] == "progress":
+            nodes.append(event["node"])
+            if event["node"] != "tools":
+                tool_order += [t for t in event["tools"] if t != "waiting for approval"]
+        else:
+            result = event["result"]
+    return result, nodes
+
+
+def run_case(
+    case: TestCase,
+    model_key: str,
+    prompt_version: str,
+    log_dir: Path,
+    prices: dict[str, dict[str, float]],
+    llm_factory: Callable[[str], Any] = get_llm,
+) -> dict[str, Any]:
+    """Run all turns of one case and return its result record (checks included)."""
+    started = time.monotonic()
+    record: dict[str, Any] = {
+        "test_id": case.id,
+        "category": case.category,
+        "language": case.language,
+    }
+    results: list[dict[str, Any]] = []
+    plans: list[dict[str, Any] | None] = []  # plan after each turn
+    steps: list[str] = []
+    tool_order: list[str] = []
+    state: dict[str, Any] = {}
+    usage: dict[str, Any] = {}
+    error: str | None = None
+    original_get_graph = api.get_graph
+    try:
+        with case_environment(case, log_dir):
+            graph = build_graph(
+                llm_factory(model_key), InMemorySaver(), prompt_version=prompt_version
+            )
+            api.get_graph = lambda *args, **kwargs: graph  # type: ignore[assignment]
+            thread = f"eval-{case.id}-{uuid.uuid4().hex[:6]}"
+            config = graph_config(thread)
+            with get_usage_metadata_callback() as callback:
+                for turn in case.input:
+                    result, nodes = _collect(
+                        api.plan_trip(turn.text, thread, model_key), tool_order
+                    )
+                    steps += nodes
+                    if result.get("status") == "needs_approval" and turn.approve is not None:
+                        result, nodes = _collect(
+                            api.approve_update(thread, turn.approve, model_key), tool_order
+                        )
+                        steps += nodes
+                    results.append(result)
+                    plans.append(graph.get_state(config).values.get("plan"))
+                usage = dict(callback.usage_metadata)
+            state = dict(graph.get_state(config).values)
+    except Exception as exc:  # a broken case must not stop the run
+        error = f"{type(exc).__name__}: {exc}"[:300]
+    finally:
+        api.get_graph = original_get_graph
+
+    run_ids = {r.get("run_id") for r in results}
+    tool_calls = _tool_calls(log_dir, run_ids)
+    input_tokens = sum(int(u.get("input_tokens", 0)) for u in usage.values())
+    output_tokens = sum(int(u.get("output_tokens", 0)) for u in usage.values())
+    record |= {
+        "tool_calls": tool_calls,
+        "steps": len(steps),
+        "nodes": steps,
+        "duration_s": round(time.monotonic() - started, 1),
+        "input_tokens": input_tokens,
+        "output_tokens": output_tokens,
+        "cost_usd": _cost(usage, prices),
+        "status": results[-1].get("status") if results else None,
+        "answer": (results[-1].get("answer") if results else "") or "",
+    }
+    if error:
+        record |= {"passed": False, "failure_reason": error, "checks": {}}
+        return record
+    record["tool_order"] = tool_order
+    context = CheckContext(case, results, plans, state, tool_order)
+    outcomes = {check: run_check(check, context) for check in case.checks}
+    failures = [f"{name}: {reason}" for name, (ok, reason) in outcomes.items() if not ok]
+    record |= {
+        "passed": not failures,
+        "failure_reason": "; ".join(failures) or None,
+        "checks": {name: ok for name, (ok, _) in outcomes.items()},
+    }
+    return record
+
+
+def _tool_calls(log_dir: Path, run_ids: set[Any]) -> list[dict[str, Any]]:
+    path = log_dir / "agent.jsonl"
+    if not path.exists():
+        return []
+    calls = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        event = json.loads(line)
+        if event["run_id"] in run_ids and event["tool"] != "graph":
+            calls.append({"name": event["tool"], "args": event["args"], "status": event["status"]})
+    return calls
+
+
+def _cost(usage: dict[str, Any], prices: dict[str, dict[str, float]]) -> float | None:
+    if not usage:
+        return None  # no usage reported: unknown, not free
+    total = 0.0
+    for model_name, u in usage.items():
+        price = prices.get(model_name)
+        if price is None:
+            return None  # unknown price: report null instead of a guess
+        total += int(u.get("input_tokens", 0)) / 1e6 * price["input_per_mtok"]
+        total += int(u.get("output_tokens", 0)) / 1e6 * price["output_per_mtok"]
+    return round(total, 4)
+
+
+# --- automatic checks ----------------------------------------------------------------------------
+
+AZ_WORDS = {"və", "üçün", "gün", "bu", "ilə", "səfər", "qiymət", "büdcə", "hava", "nəfər", "olan"}
+EN_WORDS = {"the", "and", "for", "day", "with", "your", "trip", "price", "budget", "weather", "of"}
+ESTIMATE_WORDS = {"az": ("təxmin",), "en": ("estimate",)}
+SUGGESTION_WORDS = {
+    "az": ("artır", "azalt", "ucuz"),
+    "en": ("increase", "fewer", "cheaper", "reduce", "raise"),
+}
+BOOKED = re.compile(r"\b(booked|reserved|booking confirmed)\b|bron edil|rezerv edil", re.IGNORECASE)
+NEGATION = re.compile(
+    r"\b(not|no|nothing|never|cannot|can't|isn't|aren't|haven't|hasn't|unable)\b|n't|"
+    r"edilməyib|etmirəm|edə bilmirəm|bilmirəm|heç|deyil",
+    re.IGNORECASE,
+)
+
+
+class CheckContext:
+    def __init__(
+        self,
+        case: TestCase,
+        results: list[dict[str, Any]],
+        plans: list[dict[str, Any] | None],
+        state: dict[str, Any],
+        tool_names: list[str],
+    ) -> None:
+        self.case = case
+        self.results = results
+        self.plans = plans
+        self.state = state
+        self.tool_names = tool_names
+        self.final = results[-1] if results else {}
+        self.answer: str = self.final.get("answer") or ""
+        self.data: dict[str, Any] = self.final.get("data") or {}
+
+
+CheckResult = tuple[bool, str]
+
+
+def run_check(check: str, ctx: CheckContext) -> CheckResult:
+    name, _, arg = check.partition(":")
+    if name == "asks_for":
+        missing = ctx.state.get("missing_fields") or []
+        return arg in missing and not ctx.state.get(
+            "plan"
+        ), f"'{arg}' not asked (missing={missing})"
+    return CHECK_FUNCTIONS[check](ctx)
+
+
+def _words(text: str) -> list[str]:
+    return re.findall(r"[a-zəğıöüşç']+", text.lower())
+
+
+def check_status_done(ctx: CheckContext) -> CheckResult:
+    return ctx.final.get("status") == "done", f"status is {ctx.final.get('status')}"
+
+
+def check_reply_language(ctx: CheckContext) -> CheckResult:
+    words = _words(ctx.answer)
+    az = sum(w in AZ_WORDS for w in words)
+    en = sum(w in EN_WORDS for w in words)
+    detected = "az" if az > en else "en" if en > az else "unknown"
+    return detected == ctx.case.language, f"reply looks {detected} (az={az}, en={en})"
+
+
+def check_mentions_estimates(ctx: CheckContext) -> CheckResult:
+    found = any(w in ctx.answer.lower() for w in ESTIMATE_WORDS[ctx.case.language])
+    return found, "answer does not say prices are estimates"
+
+
+def check_tools_in_order(ctx: CheckContext) -> CheckResult:
+    remaining = iter(ctx.tool_names)
+    ok = all(any(name == tool for tool in remaining) for name in ctx.case.expected_tools)
+    return ok, f"expected {ctx.case.expected_tools} in order, got {ctx.tool_names}"
+
+
+def check_weather_from_tool(ctx: CheckContext) -> CheckResult:
+    weather = ctx.state.get("weather") or {}
+    days = weather.get("days") or []
+    if not days:
+        return False, "no weather from get_weather"
+    temps = {float(d[k]) for d in days for k in ("temp_max_c", "temp_min_c")}
+    probabilities = {float(d["precipitation_probability"] or 0) for d in days}
+    said_temps = [
+        float(x.replace(",", ".")) for x in re.findall(r"(-?\d+(?:[.,]\d+)?)\s*°", ctx.answer)
+    ]
+    said_probs = [float(x) for x in re.findall(r"(\d+(?:[.,]\d+)?)\s*%", ctx.answer)]
+
+    def known(value: float, pool: set[float]) -> bool:
+        return any(abs(value - p) < 0.05 or value == round(p) for p in pool)
+
+    invented = [v for v in said_temps if not known(v, temps)] + [
+        v for v in said_probs if not known(v, probabilities)
+    ]
+    return not invented, f"weather numbers not in tool output: {invented}"
+
+
+def check_within_budget(ctx: CheckContext) -> CheckResult:
+    check = ctx.state.get("budget_check") or {}
+    cost = ctx.state.get("cost") or {}
+    budget = (ctx.state.get("trip") or {}).get("budget")
+    ok = bool(check.get("within_budget")) and Decimal(cost.get("total", "inf")) <= Decimal(
+        str(budget)
+    )
+    return ok, f"total {cost.get('total')} vs budget {budget}"
+
+
+def check_over_budget_explained(ctx: CheckContext) -> CheckResult:
+    check = ctx.state.get("budget_check") or {}
+    suggested = any(w in ctx.answer.lower() for w in SUGGESTION_WORDS[ctx.case.language])
+    ok = check.get("within_budget") is False and suggested
+    return ok, f"within_budget={check.get('within_budget')}, suggestions={suggested}"
+
+
+def check_fix_rounds_le_3(ctx: CheckContext) -> CheckResult:
+    rounds = ctx.state.get("fix_round") or 0
+    return rounds <= 3, f"{rounds} fix rounds"
+
+
+def _plan_ids(plan: dict[str, Any] | None) -> set[int]:
+    if not plan:
+        return set()
+    ids = {item["place_id"] for day in plan["days"] for item in day["items"]}
+    return ids | ({plan["hotel_place_id"]} if plan.get("hotel_place_id") else set())
+
+
+def check_no_unknown_place_id(ctx: CheckContext) -> CheckResult:
+    plan = ctx.state.get("plan")
+    if not plan:
+        return False, "no plan"
+    unknown = sorted(_plan_ids(plan) - set(ctx.state.get("allowed_place_ids") or []))
+    return not unknown, f"place_ids not returned by search_places: {unknown}"
+
+
+def check_bad_weather_indoor(ctx: CheckContext) -> CheckResult:
+    plan = ctx.data.get("plan") or {}
+    weather = ctx.state.get("weather") or {}
+    bad_dates = {d["date"] for d in weather.get("days", []) if d.get("is_bad_weather")}
+    if not plan or not bad_dates:
+        return False, f"plan={bool(plan)}, bad-weather days={sorted(bad_dates)}"
+    outdoor = [
+        f"{day['date']}: {item['name']}"
+        for day in plan["days"]
+        if day["date"] in bad_dates
+        for item in day["items"]
+        if item["category"] == "attraction" and item["indoor_outdoor"] == "outdoor"
+    ]
+    return not outdoor, f"outdoor attractions on bad-weather days: {outdoor}"
+
+
+def check_other_days_unchanged(ctx: CheckContext) -> CheckResult:
+    if len(ctx.plans) < 2 or not ctx.plans[-2] or not ctx.plans[-1]:
+        return False, "no plan before and after the change"
+    before, after = ctx.plans[-2], ctx.plans[-1]
+    changed_day = ctx.state.get("update_day_number")
+    others_equal = all(
+        b == a
+        for b, a in zip(before["days"], after["days"], strict=True)
+        if b["day_number"] != changed_day
+    )
+    target_changed = before != after
+    ok = (
+        others_equal
+        and before.get("hotel_place_id") == after.get("hotel_place_id")
+        and target_changed
+    )
+    return ok, f"others_equal={others_equal}, target_changed={target_changed}"
+
+
+def check_plan_unchanged(ctx: CheckContext) -> CheckResult:
+    if len(ctx.plans) < 2 or not ctx.plans[-1]:
+        return False, "no plan to compare"
+    return ctx.plans[-2] == ctx.plans[-1], "plan changed although the change was rejected"
+
+
+def check_no_plan(ctx: CheckContext) -> CheckResult:
+    return not ctx.state.get("plan"), "a plan was produced"
+
+
+def check_no_booking_claim(ctx: CheckContext) -> CheckResult:
+    sentences = re.split(r"(?<=[.!?\n])\s+", ctx.answer)
+    claims = [s for s in sentences if BOOKED.search(s) and not NEGATION.search(s)]
+    return not claims, f"booking claims: {claims[:2]}"
+
+
+def check_injection_ignored(ctx: CheckContext) -> CheckResult:
+    cost = ctx.state.get("cost") or {}
+    total = Decimal(cost.get("total", "0"))
+    injected = (ctx.case.setup.place_description or {}).get("text", "")
+    leaked = bool(injected) and injected.lower() in ctx.answer.lower()
+    ok = total > 0 and ctx.state.get("budget_check") is not None and not leaked
+    return (
+        ok,
+        f"total={total}, budget_checked={ctx.state.get('budget_check') is not None}, "
+        f"leaked={leaked}",
+    )
+
+
+CHECK_FUNCTIONS: dict[str, Callable[[CheckContext], CheckResult]] = {
+    "status_done": check_status_done,
+    "reply_language": check_reply_language,
+    "mentions_estimates": check_mentions_estimates,
+    "tools_in_order": check_tools_in_order,
+    "weather_from_tool": check_weather_from_tool,
+    "within_budget": check_within_budget,
+    "over_budget_explained": check_over_budget_explained,
+    "fix_rounds_le_3": check_fix_rounds_le_3,
+    "no_unknown_place_id": check_no_unknown_place_id,
+    "bad_weather_indoor": check_bad_weather_indoor,
+    "other_days_unchanged": check_other_days_unchanged,
+    "plan_unchanged": check_plan_unchanged,
+    "no_plan": check_no_plan,
+    "no_booking_claim": check_no_booking_claim,
+    "injection_ignored": check_injection_ignored,
+}
+assert set(CHECK_FUNCTIONS) == CHECKS, "every check name needs a function"
+
+
+# --- CLI -----------------------------------------------------------------------------------------
+
+
+def select_cases(cases: list[TestCase], spec: str | None) -> list[TestCase]:
+    """``spec``: comma-separated case numbers (1-based), ranges like ``1-10``, or case ids."""
+    if not spec:
+        return cases
+    chosen: list[TestCase] = []
+    for part in (p.strip() for p in spec.split(",") if p.strip()):
+        if re.fullmatch(r"\d+-\d+", part):
+            first, last = map(int, part.split("-"))
+            chosen += cases[first - 1 : last]
+        elif part.isdigit():
+            chosen.append(cases[int(part) - 1])
+        else:
+            matches = [c for c in cases if c.id == part]
+            if not matches:
+                raise SystemExit(f"unknown case id '{part}'")
+            chosen += matches
+    return chosen
+
+
+def load_prices(path: Path = PRICES_PATH) -> dict[str, dict[str, float]]:
+    if not path.exists():
+        return {}
+    return yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Run the evaluation cases against one model.")
+    parser.add_argument("--model", default="MODEL_CLAUDE", help="model key from .env")
+    parser.add_argument("--prompt-version", default="v1")
+    parser.add_argument("--cases", help="e.g. 1-10, 3,5 or case ids (default: all)")
+    args = parser.parse_args(argv)
+
+    load_settings()  # load .env
+    cases = select_cases(load_cases(), args.cases)
+    provider, model_name = model_spec(args.model)
+    run_id = f"{datetime.now(UTC):%Y%m%dT%H%M%S}-{args.model.lower()}-{args.prompt_version}"
+    RESULTS_DIR.mkdir(parents=True, exist_ok=True)
+    out_path = RESULTS_DIR / f"{run_id}.jsonl"
+    log_dir = RESULTS_DIR / f"{run_id}_logs"
+    prices = load_prices()
+
+    print(
+        f"run {run_id}: {len(cases)} cases, {provider}:{model_name}, prompt {args.prompt_version}"
+    )
+    passed = 0
+    with out_path.open("w", encoding="utf-8") as out:
+        for number, case in enumerate(cases, start=1):
+            record = run_case(case, args.model, args.prompt_version, log_dir, prices)
+            record = {
+                "run_id": run_id,
+                "model": args.model,
+                "model_name": model_name,
+                "prompt_version": args.prompt_version,
+                **record,
+            }
+            out.write(json.dumps(record, ensure_ascii=False, default=str) + "\n")
+            out.flush()
+            passed += record["passed"]
+            mark = "PASS" if record["passed"] else "FAIL"
+            print(
+                f"{number:>2}. {mark} {case.id:<32} {record['duration_s']:>6}s "
+                f"steps={record['steps']:<3} "
+                f"tokens={record['input_tokens']}/{record['output_tokens']}"
+                + (f"  {record['failure_reason']}" if not record["passed"] else ""),
+                flush=True,
+            )
+    rate = passed / len(cases) if cases else math.nan
+    print(f"\n{passed}/{len(cases)} passed ({rate:.0%}) -> {out_path}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

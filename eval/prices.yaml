@@ -1,0 +1,6 @@
+# USD per million tokens, keyed by the model name used in .env (the part after "<provider>:").
+# Used only to estimate cost_usd in eval results. A model missing here gets cost_usd = null.
+# Source for Claude prices: Anthropic pricing (as of 2026-11). Add the models you compare.
+claude-sonnet-5-5: {input_per_mtok: 2.00, output_per_mtok: 10.00}
+claude-opus-5-5: {input_per_mtok: 4.00, output_per_mtok: 20.00}
+claude-haiku-5-5: {input_per_mtok: 0.10, output_per_mtok: 0.50}

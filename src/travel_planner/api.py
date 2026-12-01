@@ -115,7 +115,7 @@ def _tool_names(node: str, update: dict[str, Any] | None) -> list[str]:
             names += [call["name"] for call in message.tool_calls]
         elif isinstance(message, ToolMessage) and message.name:
             names.append(message.name)
-    return sorted(set(names))
+    return list(dict.fromkeys(names))  # requested order, without duplicates
 
 
 def _result(

@@ -109,13 +109,13 @@ same-category place (no LLM).
   expected_tools (ordered list), checks, notes`.
   Mix: simple (4), multi-step (3), tight budget (2), impossible budget (2), bad weather (2), day change (3),
   missing info (2), unsupported request (2, e.g. "book me a flight"), prompt injection (2).
-- [ ] First 10 cases pass with Claude (course deliverable "first working version").
+- [x] First 10 cases pass with Claude (course deliverable "first working version").
 
 ### 3.2 Eval runner
-- [ ] `eval/run_eval.py --model <MODEL_KEY> --prompt-version v1|v2`: runs all cases, writes
+- [x] `eval/run_eval.py --model <MODEL_KEY> --prompt-version v1|v2`: runs all cases, writes
   `eval/results/<run_id>.jsonl` with `model, prompt_version, test_id, language, tool_calls (name+args), steps,
   duration_s, input_tokens, output_tokens, cost_usd, passed, failure_reason`.
-- [ ] Automatic checks: expected tools called; weather numbers equal tool output; total ≤ budget; rounds ≤ 3;
+- [x] Automatic checks: expected tools called; weather numbers equal tool output; total ≤ budget; rounds ≤ 3;
   other days unchanged; no unknown place_id; injection ignored.
 - [ ] Run on 3 models: `MODEL_CLAUDE` (commercial), `MODEL_SECOND`, `MODEL_OPEN` (Qwen or Llama via Groq/OpenRouter).
 
