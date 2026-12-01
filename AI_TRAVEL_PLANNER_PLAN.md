@@ -88,12 +88,12 @@ parse_request (LLM, structured output)
   update_day keeps other days equal; injected text in a place description does not change behaviour.
 
 ### 2.3 API and Streamlit
-- [ ] `api.py`: `plan_trip(text, thread_id)`, `update_day(text, thread_id)`, `approve_update(thread_id, approved: bool)`;
+- [x] `api.py`: `plan_trip(text, thread_id)`, `update_day(text, thread_id)`, `approve_update(thread_id, approved: bool)`;
   each yields progress events (`stream_mode="updates"`) and returns the final result.
-- [ ] `app.py`: text input; progress panel (node and tool names, no secrets, no chain-of-thought); day tabs; weather cards
+- [x] `app.py`: text input; progress panel (node and tool names, no secrets, no chain-of-thought); day tabs; weather cards
   (source, fetched time, bad-weather flag); cost table + Plotly bar chart; note "prices are sample estimates";
   day-change input with **Təsdiq et / İmtina** buttons.
-- [ ] Manual check: "3 günlük Qəbələ səfəri, 2 nəfər, 400 AZN" and then "ikinci günü dəyiş, daha çox qapalı yerlər".
+- [x] Manual check: "3 günlük Qəbələ səfəri, 2 nəfər, 400 AZN" and then "ikinci günü dəyiş, daha çox qapalı yerlər".
 
 Fallback if the graph is not working by evening: fixer = deterministic swap of the most expensive item for the cheapest
 same-category place (no LLM).

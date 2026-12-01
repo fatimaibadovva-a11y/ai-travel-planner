@@ -60,8 +60,10 @@ def get_llm(model_key: str = "MODEL_CLAUDE") -> BaseChatModel:
     if provider == "anthropic":
         from langchain_anthropic import ChatAnthropic
 
+        # No temperature: current Claude models reject non-default sampling values, and the
+        # 2026-10-21 API version rejects temperature/top_p/top_k on every model.
         api_key = _require_key("ANTHROPIC_API_KEY")
-        return ChatAnthropic(model=name, temperature=0, max_tokens=max_tokens, api_key=api_key)
+        return ChatAnthropic(model=name, max_tokens=max_tokens, api_key=api_key)
 
     from langchain_openai import ChatOpenAI
 
@@ -73,6 +75,17 @@ def get_llm(model_key: str = "MODEL_CLAUDE") -> BaseChatModel:
         api_key=_require_key(spec.api_key_env),
         base_url=spec.base_url,
     )
+
+
+def structured_output_kwargs(llm: BaseChatModel) -> dict[str, str]:
+    """Options for ``with_structured_output``.
+
+    Claude: use structured outputs (``json_schema``); current models reject the forced tool
+    choice that the default ``function_calling`` method sends. Others: library default.
+    """
+    if type(llm).__name__ == "ChatAnthropic":
+        return {"method": "json_schema"}
+    return {}
 
 
 def _require_key(env_name: str) -> str:

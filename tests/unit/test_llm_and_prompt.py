@@ -6,7 +6,7 @@ import pytest
 from langchain_anthropic import ChatAnthropic
 from langchain_openai import ChatOpenAI
 
-from travel_planner.agent.llm import LLMConfigError, get_llm
+from travel_planner.agent.llm import LLMConfigError, get_llm, structured_output_kwargs
 from travel_planner.agent.prompts import PROMPT_VERSION, SYSTEM_PROMPT_V1, get_system_prompt
 
 
@@ -29,7 +29,10 @@ def test_anthropic_and_openai_compatible_models_are_built_from_env(
     open_model = get_llm("open")
 
     assert isinstance(claude, ChatAnthropic)
-    assert (claude.model, claude.temperature) == ("test-claude-model", 0)
+    assert claude.model == "test-claude-model"
+    assert claude.temperature is None  # Claude rejects non-default sampling values
+    assert structured_output_kwargs(claude) == {"method": "json_schema"}
+    assert structured_output_kwargs(get_llm("open")) == {}
     assert isinstance(open_model, ChatOpenAI)
     assert open_model.model_name == "test/open-model" and open_model.temperature == 0
     assert open_model.openai_api_base == "https://api.groq.com/openai/v1"

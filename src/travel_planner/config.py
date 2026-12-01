@@ -14,6 +14,7 @@ from dotenv import load_dotenv
 @dataclass(frozen=True)
 class Settings:
     database_path: Path
+    checkpoint_db_path: Path
     log_dir: Path
     open_meteo_base_url: str
     osrm_base_url: str
@@ -38,6 +39,7 @@ def load_settings(env_file: str | Path | None = ".env") -> Settings:
         load_dotenv(env_file, override=False)
     return Settings(
         database_path=Path(_get("DATABASE_PATH", "data/travel_planner.db")),
+        checkpoint_db_path=Path(_get("CHECKPOINT_DB_PATH", "data/checkpoints.db")),
         log_dir=Path(_get("LOG_DIR", "logs")),
         open_meteo_base_url=_get("OPEN_METEO_BASE_URL", "https://api.open-meteo.com/v1"),
         osrm_base_url=_get("OSRM_BASE_URL", "https://router.project-osrm.org"),

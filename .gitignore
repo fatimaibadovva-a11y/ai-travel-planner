@@ -29,3 +29,6 @@ data/raw/
 .DS_Store
 .idea/
 .vscode/
+
+# Local tool config
+.claude/

@@ -170,14 +170,21 @@ def test_unknown_place_id_is_rejected_and_replanned() -> None:
     assert rejected
 
 
-def test_update_day_needs_approval_and_keeps_other_days_equal() -> None:
-    llm = planning_llm(budget=5000)
+@pytest.mark.parametrize("budget", [5000, 100])  # 100: still over budget after the change
+def test_update_day_needs_approval_and_keeps_other_days_equal(budget: int) -> None:
+    llm = planning_llm(budget=budget)
     graph = build_graph(llm, InMemorySaver(), today=lambda: TODAY)
     before = TripPlan.model_validate(run(llm, "2 günlük Bakı səfəri", graph)["plan"])
 
+    trip_fields_not_repeated = dict.fromkeys(
+        ("city", "start_date", "days", "travelers", "budget", "currency")
+    )
     llm.structured["ParsedRequest"] = [
         parsed(
-            intent="update_day", update_day_number=2, update_instructions="daha çox qapalı yerlər"
+            intent="update_day",
+            update_day_number=2,
+            update_instructions="daha çox qapalı yerlər",
+            **trip_fields_not_repeated,
         )
     ]
     llm.structured["DayChoice"] = [
@@ -195,6 +202,7 @@ def test_update_day_needs_approval_and_keeps_other_days_equal() -> None:
     assert after.days[0] == before.days[0]
     assert [i.place_id for i in after.days[1].ordered_items] == [13, 14, 5]
     assert after.hotel_place_id == before.hotel_place_id
+    assert state["fix_round"] == 0  # the fixer never runs after a day change
     assert state["update_approved"] is True and state["final_answer"] == "UPDATED ANSWER"
 
 

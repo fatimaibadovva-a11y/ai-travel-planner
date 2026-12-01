@@ -41,6 +41,7 @@ from langgraph.types import interrupt
 from pydantic import BaseModel, Field, ValidationError
 
 from travel_planner.agent.limits import Limits, load_limits
+from travel_planner.agent.llm import structured_output_kwargs
 from travel_planner.agent.prompts import get_system_prompt
 from travel_planner.agent.state import AgentState, TripInfo
 from travel_planner.db.repositories import PlaceRepository
@@ -260,7 +261,9 @@ def build_graph(  # noqa: C901 - one closure per node keeps the wiring readable 
     tool_node = ToolNode(LLM_TOOLS)
 
     def structured(schema: type[BaseModel], messages: list[BaseMessage]) -> tuple[Any, int]:
-        result = llm.with_structured_output(schema, include_raw=True).invoke(messages)
+        result = llm.with_structured_output(
+            schema, include_raw=True, **structured_output_kwargs(llm)
+        ).invoke(messages)
         if result.get("parsed") is None:
             raise ValueError(f"the model did not return a valid {schema.__name__}")
         return result["parsed"], _tokens(result.get("raw"))
@@ -309,7 +312,7 @@ def build_graph(  # noqa: C901 - one closure per node keeps the wiring readable 
                 start_date=parsed.start_date,
                 days=parsed.days,
                 travelers=parsed.travelers,
-                budget=None if parsed.budget is None else Decimal(str(parsed.budget)),
+                budget=None if parsed.budget is None else Decimal(f"{parsed.budget:.2f}"),
                 currency=parsed.currency.upper() if parsed.currency else None,
                 interests=parsed.interests,
             )
@@ -608,7 +611,7 @@ def build_graph(  # noqa: C901 - one closure per node keeps the wiring readable 
 
     def final(state: AgentState) -> dict[str, Any]:
         language = state.get("language", "en")
-        data = _answer_data(state)
+        data = describe_state(state)
         prompt = [
             SystemMessage(system_prompt),
             HumanMessage(
@@ -652,6 +655,10 @@ def build_graph(  # noqa: C901 - one closure per node keeps the wiring readable 
         return "final" if state.get("errors") else "planner"
 
     def after_compute(state: AgentState) -> str:
+        # After a day change only the target day may differ (rule 7): never run the fixer,
+        # which could swap places on other days. The answer explains any budget excess.
+        if state.get("intent") == "update_day":
+            return "final"
         check = state.get("budget_check")
         if (
             check
@@ -707,7 +714,7 @@ def build_graph(  # noqa: C901 - one closure per node keeps the wiring readable 
     return graph.compile(checkpointer=checkpointer)
 
 
-def _answer_data(state: AgentState) -> dict[str, Any]:
+def describe_state(state: AgentState) -> dict[str, Any]:
     """Everything the final answer may use, with place names resolved by code."""
     data: dict[str, Any] = {
         "intent": state.get("intent"),

@@ -1,0 +1,154 @@
+"""The only entry point for the UI and the eval runner.
+
+Each function returns an iterator of events:
+- ``{"type": "progress", "node": ..., "tools": [...]}`` while the graph runs (node and tool names
+  only: no prompts, no chain-of-thought, no secrets), then
+- one final ``{"type": "result", "result": {...}}``.
+Use ``final_result(events)`` when only the result is needed.
+"""
+
+import uuid
+from collections.abc import Iterator
+from functools import lru_cache
+from typing import Any, Literal
+
+from langchain_core.messages import AIMessage, ToolMessage
+from langgraph.errors import GraphRecursionError
+from langgraph.graph.state import CompiledStateGraph
+from langgraph.types import Command
+
+from travel_planner.agent.graph import (
+    LIMIT_TEXT,
+    build_graph,
+    describe_state,
+    graph_config,
+    sqlite_checkpointer,
+)
+from travel_planner.agent.llm import get_llm
+from travel_planner.config import load_settings
+from travel_planner.observability.logger import log_event
+from travel_planner.tools._base import current_run_id
+
+Status = Literal["done", "needs_input", "needs_approval", "limit", "error"]
+DEFAULT_MODEL_KEY = "MODEL_CLAUDE"
+
+# Tools that nodes call from code (the planner's own tool calls are read from its messages).
+NODE_TOOLS = {
+    "compute": ["estimate_cost", "validate_budget"],
+    "fixer": ["search_places"],
+    "update_day": ["search_places"],
+    "approve": ["update_trip_day"],
+}
+ERROR_TEXT = {
+    "az": "Xəta baş verdi, plan hazırlana bilmədi. Bir az sonra yenidən cəhd edin.",
+    "en": "Something went wrong and the plan could not be made. Please try again later.",
+}
+
+
+@lru_cache(maxsize=8)
+def get_graph(model_key: str = DEFAULT_MODEL_KEY, prompt_version: str = "v1") -> CompiledStateGraph:
+    settings = load_settings()
+    return build_graph(
+        get_llm(model_key),
+        sqlite_checkpointer(settings.checkpoint_db_path),
+        prompt_version=prompt_version,
+    )
+
+
+def plan_trip(
+    text: str, thread_id: str, model_key: str = DEFAULT_MODEL_KEY
+) -> Iterator[dict[str, Any]]:
+    """Plan a trip from free text (or continue one after the agent asked a question)."""
+    yield from _run({"request_text": text}, thread_id, model_key)
+
+
+def update_day(
+    text: str, thread_id: str, model_key: str = DEFAULT_MODEL_KEY
+) -> Iterator[dict[str, Any]]:
+    """Ask to change one day of the current plan; ends with status ``needs_approval``."""
+    yield from _run({"request_text": text}, thread_id, model_key)
+
+
+def approve_update(
+    thread_id: str, approved: bool, model_key: str = DEFAULT_MODEL_KEY
+) -> Iterator[dict[str, Any]]:
+    """Approve or reject the pending day change; on approval the full cost is recalculated."""
+    yield from _run(Command(resume=approved), thread_id, model_key)
+
+
+def final_result(events: Iterator[dict[str, Any]]) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    for event in events:
+        if event["type"] == "result":
+            result = event["result"]
+    return result
+
+
+def _run(graph_input: Any, thread_id: str, model_key: str) -> Iterator[dict[str, Any]]:
+    run_id = uuid.uuid4().hex[:12]
+    token = current_run_id.set(run_id)
+    graph = get_graph(model_key)
+    config = graph_config(thread_id)
+    failure: Status | None = None
+    try:
+        for chunk in graph.stream(graph_input, config, stream_mode="updates"):
+            for node, update in chunk.items():
+                if node == "__interrupt__":
+                    yield {"type": "progress", "node": "approve", "tools": ["waiting for approval"]}
+                else:
+                    yield {"type": "progress", "node": node, "tools": _tool_names(node, update)}
+    except GraphRecursionError:
+        failure = "limit"
+        log_event(run_id, "graph", {"thread_id": thread_id}, 0, "error", "recursion limit reached")
+    except Exception as exc:  # the UI must always get a result; details go to the JSONL log
+        failure = "error"
+        log_event(run_id, "graph", {"thread_id": thread_id}, 0, "error", repr(exc)[:500])
+    finally:
+        current_run_id.reset(token)
+    yield {"type": "result", "result": _result(graph, config, thread_id, run_id, failure)}
+
+
+def _tool_names(node: str, update: dict[str, Any] | None) -> list[str]:
+    names: list[str] = list(NODE_TOOLS.get(node, []))
+    for message in (update or {}).get("messages", []):
+        if isinstance(message, AIMessage):
+            names += [call["name"] for call in message.tool_calls]
+        elif isinstance(message, ToolMessage) and message.name:
+            names.append(message.name)
+    return sorted(set(names))
+
+
+def _result(
+    graph: CompiledStateGraph,
+    config: dict[str, Any],
+    thread_id: str,
+    run_id: str,
+    failure: Status | None,
+) -> dict[str, Any]:
+    snapshot = graph.get_state(config)  # type: ignore[arg-type]
+    values: dict[str, Any] = dict(snapshot.values or {})
+    language = values.get("language", "en")
+    interrupts = list(getattr(snapshot, "interrupts", ()) or ())
+
+    status: Status
+    answer = values.get("final_answer") or ""
+    if failure == "limit" or (failure is None and values.get("limit_reached")):
+        status, answer = "limit", answer or LIMIT_TEXT[language]
+    elif failure == "error":
+        status, answer = "error", ERROR_TEXT[language]
+    elif interrupts:
+        status = "needs_approval"
+    elif values.get("intent") == "plan" and values.get("missing_fields"):
+        status = "needs_input"
+    else:
+        status = "done"
+
+    return {
+        "status": status,
+        "answer": answer,
+        "language": language,
+        "thread_id": thread_id,
+        "run_id": run_id,
+        "pending_approval": interrupts[0].value if interrupts else None,
+        "data": describe_state(values) if values else {},  # type: ignore[arg-type]
+    }
