@@ -105,7 +105,7 @@ same-category place (no LLM).
 ## Day 3 — Dec 4: tests, models, documents
 
 ### 3.1 Test set
-- [ ] `eval/test_cases.yaml`: **22 cases**, 11 AZ + 11 EN. Fields: `id, language, input, expected_result,
+- [x] `eval/test_cases.yaml`: **22 cases**, 11 AZ + 11 EN. Fields: `id, language, input, expected_result,
   expected_tools (ordered list), checks, notes`.
   Mix: simple (4), multi-step (3), tight budget (2), impossible budget (2), bad weather (2), day change (3),
   missing info (2), unsupported request (2, e.g. "book me a flight"), prompt injection (2).
