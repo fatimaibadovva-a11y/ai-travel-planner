@@ -421,6 +421,13 @@ def build_graph(  # noqa: C901 - one closure per node keeps the wiring readable 
             "allowed_place_ids": allowed,
             "weather": weather,
         }
+        if not allowed:
+            # Nothing to plan with (e.g. a city we have no data for): no plan, explain instead.
+            update["errors"] = [
+                *state.get("errors", []),
+                f"No places were found for '{trip.city}', so no plan was made.",
+            ]
+            return update
         request = HumanMessage(
             f"Return the final plan as structured data for exactly {trip.days} days "
             f"(day_number 1..{trip.days}) with one hotel_place_id. Use only these place_ids "
@@ -435,6 +442,11 @@ def build_graph(  # noqa: C901 - one closure per node keeps the wiring readable 
                 raise ValueError(f"place_ids {unknown} were not returned by search_places")
             if len(plan.days) != trip.days:
                 raise ValueError(f"the plan has {len(plan.days)} days, expected {trip.days}")
+            empty_days = [day.day_number for day in plan.days if not day.items]
+            if empty_days:
+                raise ValueError(f"days {empty_days} have no places")
+            if plan.nights > 0 and plan.hotel_place_id is None:
+                raise ValueError(f"the plan has {plan.nights} nights but no hotel_place_id")
         except ValueError as exc:
             if attempts >= MAX_PLAN_ATTEMPTS:
                 update["errors"] = [

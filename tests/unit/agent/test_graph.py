@@ -242,3 +242,22 @@ def test_structured_plan_call_does_not_replay_thinking_blocks() -> None:
     plan_request = next(c for c in llm.seen if "Return the final plan" in str(c[-1].content))
     assert _has_thinking(planner_replay)  # same tools: kept, the history stays append-only
     assert not _has_thinking(plan_request)  # no tools: stripped
+
+
+def test_city_without_places_gets_no_plan_and_no_plan_request() -> None:
+    paris = {"city": "Paris"}
+    day = {"start_date": START.isoformat(), "end_date": START.isoformat()}
+    calls = [
+        tool_call("get_weather", {**paris, **day}, "c1"),
+        tool_call("search_places", {**paris, "category": "hotel"}, "c2"),
+    ]
+    llm = ScriptedLLM(
+        chat=[AIMessage("", tool_calls=calls), AIMessage("READY"), AIMessage("NO PLAN ANSWER")],
+        structured={"ParsedRequest": [parsed(city="Paris")]},  # no PlannerOutput is scripted
+    )
+
+    state = run(llm, "Parisə 2 günlük səfər")
+
+    assert state.get("plan") is None
+    assert any("No places were found for 'Paris'" in e for e in state["errors"])
+    assert state["final_answer"] == "NO PLAN ANSWER"
