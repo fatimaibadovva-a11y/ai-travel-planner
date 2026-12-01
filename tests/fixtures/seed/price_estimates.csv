@@ -1,0 +1,4 @@
+city_id,city_name,kind,tier,unit,amount_min,amount_expected,amount_max,currency,source,last_updated
+1,Alpha,accommodation,budget,per_night,30,40,55,AZN,test fixture,2026-11-30
+1,Alpha,meal,budget,per_meal,,,,AZN,,
+2,Beta,meal,budget,per_meal,20,15,25,GEL,test fixture,2026-11-30

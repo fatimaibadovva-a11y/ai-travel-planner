@@ -22,6 +22,8 @@ htmlcov/
 *.sqlite
 *.sqlite3
 logs/
+data/raw/
+*.tmp
 
 # OS / editors
 .DS_Store

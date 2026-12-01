@@ -1,0 +1,10 @@
+{"elements": [
+  {"type": "node", "id": 1001, "lat": 40.01, "lon": 49.01, "tags": {"name": "Alfa Muzeyi", "name:en": "Alpha Museum", "tourism": "museum", "wikidata": "Q1", "opening_hours": "Tu-Su 10:00-18:00"}},
+  {"type": "way", "id": 1002, "center": {"lat": 40.02, "lon": 49.02}, "tags": {"name": "Alfa Parkı", "name:en": "Alpha Park", "leisure": "park", "fee": "no"}},
+  {"type": "node", "id": 1003, "lat": 40.03, "lon": 49.03, "tags": {"name": "Alpha Viewpoint", "tourism": "viewpoint"}},
+  {"type": "node", "id": 1004, "lat": 40.04, "lon": 49.04, "tags": {"name": "Local Mosque", "amenity": "place_of_worship"}},
+  {"type": "node", "id": 1005, "lat": 40.05, "lon": 49.05, "tags": {"name": "Old Mosque", "amenity": "place_of_worship", "wikidata": "Q5"}},
+  {"type": "node", "id": 1006, "lat": 40.06, "lon": 49.06, "tags": {"tourism": "museum"}},
+  {"type": "node", "id": 1007, "lat": 40.07, "lon": 49.07, "tags": {"name": "Cafe", "amenity": "cafe"}},
+  {"type": "node", "id": 1001, "lat": 40.01, "lon": 49.01, "tags": {"name": "Alfa Muzeyi", "name:en": "Alpha Museum", "tourism": "museum", "wikidata": "Q1"}}
+]}

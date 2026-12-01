@@ -1,0 +1,5 @@
+category,description,osm_selectors,indoor_outdoor,default_visit_duration_min
+museum,Museums,tourism=museum,indoor,90
+place_of_worship,Notable places of worship,amenity=place_of_worship,indoor,30
+viewpoint,Viewpoints,tourism=viewpoint,outdoor,30
+park,Parks,leisure=park|leisure=garden,outdoor,60
