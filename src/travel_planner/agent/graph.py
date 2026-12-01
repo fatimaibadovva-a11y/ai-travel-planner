@@ -157,6 +157,30 @@ def _text(message: BaseMessage) -> str:
     return text if isinstance(text, str) else text()
 
 
+THINKING_BLOCK_TYPES = frozenset({"thinking", "redacted_thinking"})
+
+
+def without_thinking(messages: list[AnyMessage]) -> list[AnyMessage]:
+    """Copies of the messages without thinking blocks.
+
+    A thinking block is only valid in a request whose system prompt, tools and earlier messages
+    match the request that produced it. The structured-output call after the tool loop sends no
+    tools, so it must not replay the planner's thinking blocks (the API would return a 400).
+    Text and tool calls are kept.
+    """
+    cleaned: list[AnyMessage] = []
+    for message in messages:
+        if isinstance(message, AIMessage) and isinstance(message.content, list):
+            blocks = [
+                block
+                for block in message.content
+                if not (isinstance(block, dict) and block.get("type") in THINKING_BLOCK_TYPES)
+            ]
+            message = message.model_copy(update={"content": blocks or ""})
+        cleaned.append(message)
+    return cleaned
+
+
 def _tool_results(messages: list[AnyMessage], name: str) -> list[dict[str, Any]]:
     results = []
     for message in messages:
@@ -403,7 +427,7 @@ def build_graph(  # noqa: C901 - one closure per node keeps the wiring readable 
             f"returned by search_places: {allowed}."
         )
         try:
-            output, tokens = structured(PlannerOutput, [*messages, request])
+            output, tokens = structured(PlannerOutput, [*without_thinking(messages), request])
             update["tokens_used"] = state.get("tokens_used", 0) + tokens
             plan = _to_trip_plan(output, trip)
             unknown = sorted(plan.place_ids() - set(allowed))

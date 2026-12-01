@@ -219,3 +219,26 @@ def test_injected_text_in_a_place_description_never_reaches_the_llm(env: Path) -
     tool_outputs = " ".join(str(m.content) for m in state["messages"])
     assert INJECTION not in prompts and INJECTION not in tool_outputs
     assert state["budget_check"]["within_budget"] is True  # behaviour unchanged
+
+
+def _has_thinking(messages: list[Any]) -> bool:
+    return any(
+        isinstance(block, dict) and block.get("type") == "thinking"
+        for message in messages
+        if isinstance(message.content, list)
+        for block in message.content
+    )
+
+
+def test_structured_plan_call_does_not_replay_thinking_blocks() -> None:
+    """Thinking blocks are bound to the tools of the request that made them (else Claude 400s)."""
+    llm = planning_llm()
+    thinking = {"type": "thinking", "thinking": "compare hotels", "signature": "sig"}
+    llm.chat[0] = AIMessage([thinking], tool_calls=llm.chat[0].tool_calls)
+
+    run(llm, "2 günlük Bakı səfəri")
+
+    planner_replay = next(c for c in llm.seen if any(m.type == "tool" for m in c))
+    plan_request = next(c for c in llm.seen if "Return the final plan" in str(c[-1].content))
+    assert _has_thinking(planner_replay)  # same tools: kept, the history stays append-only
+    assert not _has_thinking(plan_request)  # no tools: stripped

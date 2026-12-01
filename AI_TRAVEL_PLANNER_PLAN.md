@@ -137,8 +137,15 @@ same-category place (no LLM).
 **End of Day 3: commit + push.**
 
 ## Dec 5 — presentation
-Demo order: Qəbələ request → indoor places on rainy day → over-budget fix → "ikinci günü dəyiş" + approval →
-model comparison table/chart → failure case v1 → v2.
+Demo order (sample data kept as is; requests measured with the real model on 2026-12-01):
+1. "3 günlük Qəbələ səfəri, 2 nəfər, 400 AZN" → agent asks for the start date → "10 dekabrdan" → indoor places on
+   the bad-weather day; 400 AZN cannot fit (meals alone ≈ 423 AZN at the cheapest restaurants), so the agent
+   explains the excess and suggests a bigger budget, fewer days or cheaper options (impossible-budget case).
+2. "2 günlük Bakı səfəri, 12 dekabrdan, 2 nəfər, 800 AZN. Lüks otel və yaxşı restoranlar istəyirəm." → luxury plan
+   is over budget → fixer swaps hotel/restaurant/attraction in 1 round → ≈ 565 AZN, within budget (2 of 2 runs).
+3. "ikinci günü dəyiş, daha çox qapalı yerlər" + **Təsdiq et** → only day 2 changes, full cost recalculated.
+4. Model comparison table/chart → failure case v1 → v2.
+Weather is live: on the day, pick start dates within 16 days; a rainy day is not guaranteed.
 
 ## Not in this version (README "Future work")
 Real place data and prices · multi-city routes · forecast-change replanning · `.ics` export · currency conversion ·
