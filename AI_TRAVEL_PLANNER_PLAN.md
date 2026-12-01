@@ -80,10 +80,10 @@ parse_request (LLM, structured output)
                      ├─ over budget and fix_round < 3 ► fixer (LLM + search_places) ► compute
                      └─ else ► final (LLM writes answer from structured data)
 ```
-- [ ] `planner` returns a structured `TripPlan`; code rejects any `place_id` not returned by `search_places`.
-- [ ] `fixer` replaces the top cost items with cheaper places of the same category; `fix_round += 1`.
-- [ ] Limits: `recursion_limit`, tool-call counter, token counter → `limit_reached` → safe message.
-- [ ] `SqliteSaver` checkpointer, `thread_id` per conversation (short-term memory).
+- [x] `planner` returns a structured `TripPlan`; code rejects any `place_id` not returned by `search_places`.
+- [x] `fixer` replaces the top cost items with cheaper places of the same category; `fix_round += 1`.
+- [x] Limits: `recursion_limit`, tool-call counter, token counter → `limit_reached` → safe message.
+- [x] `SqliteSaver` checkpointer, `thread_id` per conversation (short-term memory).
 - Tests (LLM mocked with a fake chat model): missing info → ask_user; over budget → ≤ 3 rounds; unknown place_id rejected;
   update_day keeps other days equal; injected text in a place description does not change behaviour.
 

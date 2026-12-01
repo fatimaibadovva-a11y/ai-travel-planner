@@ -1,0 +1,60 @@
+"""Graph state. Values are plain JSON-ready data (dicts, lists, str) so the checkpointer can
+store them; nodes convert them to Pydantic models when they need validation.
+"""
+
+from datetime import date
+from decimal import Decimal
+from typing import Annotated, Any, Literal, TypedDict
+
+from langchain_core.messages import AnyMessage
+from langgraph.graph.message import add_messages
+from pydantic import BaseModel, Field
+
+ESSENTIAL_FIELDS = ("city", "start_date", "days", "travelers", "budget", "currency")
+
+
+class TripInfo(BaseModel):
+    """What we know about the trip so far. Missing essentials make the agent ask the user."""
+
+    city: str | None = None
+    start_date: date | None = None
+    days: int | None = Field(default=None, ge=1, le=14)
+    travelers: int | None = Field(default=None, ge=1, le=20)
+    budget: Decimal | None = Field(default=None, gt=0)
+    currency: str | None = None
+    interests: list[str] = Field(default_factory=list)
+
+    def merged_with(self, newer: "TripInfo") -> "TripInfo":
+        """Fields given in ``newer`` win; everything else is kept (multi-turn answers)."""
+        updates = newer.model_dump(exclude_none=True, exclude_defaults=True)
+        return self.model_copy(update=updates)
+
+    def missing_fields(self) -> list[str]:
+        return [name for name in ESSENTIAL_FIELDS if getattr(self, name) is None]
+
+
+class AgentState(TypedDict, total=False):
+    request_text: str
+    language: Literal["az", "en"]
+    intent: Literal["plan", "update_day", "other"]
+    trip: dict[str, Any]  # TripInfo (JSON mode)
+    missing_fields: list[str]
+    weather: dict[str, Any] | None  # last get_weather result
+    plan: dict[str, Any] | None  # TripPlan (JSON mode)
+    allowed_place_ids: list[int]  # every place_id returned by search_places in this run
+    plan_attempts: int
+    cost: dict[str, Any] | None  # CostEstimate
+    budget_check: dict[str, Any] | None  # BudgetCheck
+    fix_round: int
+    fix_exhausted: bool
+    fix_log: list[str]
+    update_day_number: int | None
+    update_instructions: str | None
+    pending_day: dict[str, Any] | None  # DayPlan waiting for approval
+    update_approved: bool | None
+    tool_calls: int
+    tokens_used: int
+    limit_reached: bool
+    messages: Annotated[list[AnyMessage], add_messages]
+    errors: list[str]
+    final_answer: str | None
