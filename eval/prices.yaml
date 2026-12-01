@@ -4,3 +4,6 @@
 claude-sonnet-5-5: {input_per_mtok: 2.00, output_per_mtok: 10.00}
 claude-opus-5-5: {input_per_mtok: 4.00, output_per_mtok: 20.00}
 claude-haiku-5-5: {input_per_mtok: 0.10, output_per_mtok: 0.50}
+# OpenRouter list prices, from https://openrouter.ai/api/v1/models (fetched 2026-12-01).
+openai/gpt-6-luna: {input_per_mtok: 0.10, output_per_mtok: 0.50}
+qwen/qwen3-235b-a22b-2507: {input_per_mtok: 0.14, output_per_mtok: 0.80}

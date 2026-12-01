@@ -339,7 +339,10 @@ def _cost(usage: dict[str, Any], prices: dict[str, dict[str, float]]) -> float |
         return None  # no usage reported: unknown, not free
     total = 0.0
     for model_name, u in usage.items():
-        price = prices.get(model_name)
+        # Providers may append a version suffix to the model name they report.
+        price = prices.get(model_name) or next(
+            (v for k, v in prices.items() if model_name.startswith(k)), None
+        )
         if price is None:
             return None  # unknown price: report null instead of a guess
         total += int(u.get("input_tokens", 0)) / 1e6 * price["input_per_mtok"]

@@ -117,7 +117,7 @@ same-category place (no LLM).
   duration_s, input_tokens, output_tokens, cost_usd, passed, failure_reason`.
 - [x] Automatic checks: expected tools called; weather numbers equal tool output; total ≤ budget; rounds ≤ 3;
   other days unchanged; no unknown place_id; injection ignored.
-- [ ] Run on 3 models: `MODEL_CLAUDE` (commercial), `MODEL_SECOND`, `MODEL_OPEN` (Qwen or Llama via Groq/OpenRouter).
+- [x] Run on 3 models: `MODEL_CLAUDE` (commercial), `MODEL_SECOND`, `MODEL_OPEN` (Qwen or Llama via Groq/OpenRouter).
 
 ### 3.3 Prompt v2
 - [ ] Pick one real failure from the v1 run, fix it in `SYSTEM_PROMPT_V2`, rerun, write `docs/prompt_changelog.md`
