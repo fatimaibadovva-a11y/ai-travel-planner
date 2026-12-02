@@ -124,14 +124,14 @@ same-category place (no LLM).
   (what failed, what changed, before/after numbers). This is the presentation's failure case.
 
 ### 3.4 Report and docs
-- [ ] `eval/report.py` → `docs/evaluation_report.md`: per model and **separately for AZ and EN**: success rate,
+- [x] `eval/report.py` → `docs/evaluation_report.md`: per model and **separately for AZ and EN**: success rate,
   tool selection accuracy, parameter accuracy, avg steps, hallucinated/invented tool calls, latency, cost per task;
   at least 1 Plotly chart (PNG/HTML in `docs/`); final model choice with reasons.
-- [ ] `docs/design.md`: problem, target user, goal and success criteria, environment and allowed actions,
+- [x] `docs/design.md`: problem, target user, goal and success criteria, environment and allowed actions,
   architecture diagram (the graph above), why LangGraph and why one graph with role nodes
   (orchestrator/planner, weather, places, budget, evaluator) instead of separate agents, tool list,
   prompt design, memory, why no vector DB (structured data), risks (sample/stale prices, OSRM demo, API limits).
-- [ ] `README.md`: what it does, setup on macOS, `.env` keys, commands, screenshot, limitations.
+- [x] `README.md`: what it does, setup on macOS, `.env` keys, commands, screenshot, limitations.
 - [ ] Push to GitHub. Check that `.env` is not in the repo.
 
 **End of Day 3: commit + push.**
