@@ -20,7 +20,13 @@ from pydantic import BaseModel, Field
 from travel_planner.config import load_settings
 from travel_planner.db.repositories import PlaceRepository
 from travel_planner.domain import ErrorCode, Place, TripPlan
-from travel_planner.tools._base import ToolCallError, open_db, resolve_city, run_tool
+from travel_planner.tools._base import (
+    ToolCallError,
+    current_language,
+    open_db,
+    resolve_city,
+    run_tool,
+)
 from travel_planner.tools.distance import DistanceInput, measure_distance
 
 CENT = Decimal("0.01")
@@ -85,7 +91,10 @@ def calculate_cost(
         items.append(
             CostItem(
                 category="accommodation",
-                description=f"{hotel.name}: {plan.nights} nights × {rooms} rooms",
+                description=(
+                    f"{hotel.display_name(current_language.get())}: "
+                    f"{plan.nights} nights × {rooms} rooms"
+                ),
                 amount=_money(hotel.estimated_price_max * plan.nights * rooms),
                 place_id=hotel.place_id,
             )
@@ -114,7 +123,7 @@ def calculate_cost(
             items.append(
                 CostItem(
                     category="activities",
-                    description=f"{place.name} × {travelers}",
+                    description=f"{place.display_name(current_language.get())} × {travelers}",
                     amount=_money(place.estimated_price_max * travelers),
                     place_id=place.place_id,
                 )

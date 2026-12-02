@@ -231,3 +231,18 @@ def test_registry_exports_mcp_shaped_schemas() -> None:
     assert [s["name"] for s in schemas] == [t.name for t in ALL_TOOLS]
     assert len(schemas) == 6
     assert all(s["description"] and s["inputSchema"]["type"] == "object" for s in schemas)
+
+
+@pytest.mark.parametrize(
+    ("language", "expected"), [("az", "Şirvanşahlar Sarayı"), ("en", "Palace of the Shirvanshahs")]
+)
+def test_search_places_uses_the_request_language_for_names(language: str, expected: str) -> None:
+    from travel_planner.tools._base import current_language
+
+    token = current_language.set(language)
+    try:
+        result = search_places.invoke({"city": "Baku", "category": "attraction", "limit": 20})
+    finally:
+        current_language.reset(token)
+    names = [p["name"] for p in result["places"]]
+    assert any(name.startswith(expected) for name in names), names

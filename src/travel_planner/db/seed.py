@@ -45,6 +45,11 @@ class SeedPlace(DomainModel):
 
     city_id: int = Field(ge=1)
     name: NonEmptyStr
+    """English name."""
+
+    name_az: NonEmptyStr
+    """Azerbaijani name: OSM name:az, else the local OSM name, else ``name``."""
+
     category: str = Field(pattern=r"^[a-z_]+$")
     lat: float = Field(ge=-90, le=90)
     lon: float = Field(ge=-180, le=180)
@@ -165,6 +170,7 @@ def _seed_places(conn: sqlite3.Connection, places: list[SeedPlace], report: Seed
                 place_id=next_id,
                 city_id=seed.city_id,
                 name=seed.name,
+                name_az=seed.name_az,
                 category=seed.category,
                 location=GeoPoint(lat=seed.lat, lon=seed.lon),
                 indoor_outdoor=seed.indoor_outdoor,

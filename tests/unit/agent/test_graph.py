@@ -271,3 +271,35 @@ def test_prompt_version_selects_the_parse_prompt() -> None:
 
     parse_system = str(llm.seen[0][0].content)
     assert "Null means null" in parse_system and TODAY.isoformat() in parse_system
+
+
+PLAN_WITH_FREE_PLACE = {
+    "hotel_place_id": 4,
+    "days": [
+        {"day_number": 1, "items": items((12, "morning"), (5, "afternoon"))},
+        {"day_number": 2, "items": items((17, "evening"), (9, "evening"))},
+    ],
+}  # 12 = Palace of the Shirvanshahs, 17 = Fountains Square (0-0 AZN)
+
+
+@pytest.mark.parametrize(
+    ("language", "palace", "free"),
+    [("az", "Şirvanşahlar Sarayı", "pulsuz"), ("en", "Palace of the Shirvanshahs", "free")],
+)
+def test_names_and_free_prices_follow_the_request_language(
+    language: str, palace: str, free: str
+) -> None:
+    from travel_planner.agent.graph import describe_state
+
+    llm = planning_llm(plans=[PLAN_WITH_FREE_PLACE])
+    llm.structured["ParsedRequest"] = [parsed(language=language)]
+
+    state = run(llm, "2 günlük Bakı səfəri")
+
+    items = {i["name"]: i for d in describe_state(state)["plan"]["days"] for i in d["items"]}
+    assert any(name.startswith(palace) for name in items), list(items)
+    fountains = "Fəvvarələr Meydanı" if language == "az" else "Fountains Square"
+    assert items[fountains]["price_range"] == free
+    final_prompt = str(llm.seen[-1][-1].content)  # data the LLM writes the answer from
+    assert palace in final_prompt and f'"price_range": "{free}"' in final_prompt
+    assert "never translate them" in final_prompt

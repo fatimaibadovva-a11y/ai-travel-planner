@@ -2,6 +2,7 @@
   {
     "city_id": 1,
     "name": "Four Seasons",
+    "name_az": "Four Seasons",
     "category": "hotel",
     "lat": 40.363546,
     "lon": 49.835023,
@@ -20,6 +21,7 @@
   {
     "city_id": 1,
     "name": "Hilton",
+    "name_az": "Hilton",
     "category": "hotel",
     "lat": 40.372118,
     "lon": 49.84959,
@@ -38,6 +40,7 @@
   {
     "city_id": 1,
     "name": "Museum Inn Boutique Hotel",
+    "name_az": "Museum Inn Boutique Hotel",
     "category": "hotel",
     "lat": 40.366571,
     "lon": 49.836345,
@@ -56,6 +59,7 @@
   {
     "city_id": 1,
     "name": "Mirage Inn",
+    "name_az": "Miraj İnn",
     "category": "hotel",
     "lat": 40.368669,
     "lon": 49.814908,
@@ -74,6 +78,7 @@
   {
     "city_id": 1,
     "name": "Sedef National Cuisine",
+    "name_az": "Sədəf Milli Mətbəx - Bulvar",
     "category": "restaurant",
     "lat": 40.36163,
     "lon": 49.835837,
@@ -92,6 +97,7 @@
   {
     "city_id": 1,
     "name": "Nakhchivan",
+    "name_az": "Naxçıvan Restoranı",
     "category": "restaurant",
     "lat": 40.363699,
     "lon": 49.819624,
@@ -110,6 +116,7 @@
   {
     "city_id": 1,
     "name": "Paris Bistro",
+    "name_az": "Paris Bistro",
     "category": "restaurant",
     "lat": 40.367944,
     "lon": 49.838259,
@@ -128,6 +135,7 @@
   {
     "city_id": 1,
     "name": "Chio Chio San",
+    "name_az": "Çio Çio San",
     "category": "restaurant",
     "lat": 40.376826,
     "lon": 49.844404,
@@ -146,6 +154,7 @@
   {
     "city_id": 1,
     "name": "Pizza Hut",
+    "name_az": "Pizza Hut Fəvvarələr Meydanı",
     "category": "restaurant",
     "lat": 40.370162,
     "lon": 49.835821,
@@ -164,6 +173,7 @@
   {
     "city_id": 1,
     "name": "Məhlə Kafe",
+    "name_az": "Mehle",
     "category": "restaurant",
     "lat": 40.38364,
     "lon": 49.838816,
@@ -182,6 +192,7 @@
   {
     "city_id": 1,
     "name": "Maiden Tower",
+    "name_az": "Qız Qalası",
     "category": "attraction",
     "lat": 40.366148,
     "lon": 49.837273,
@@ -200,6 +211,7 @@
   {
     "city_id": 1,
     "name": "Palace of the Shirvanshahs",
+    "name_az": "Şirvanşahlar Sarayı Bakı",
     "category": "attraction",
     "lat": 40.36618,
     "lon": 49.833151,
@@ -218,6 +230,7 @@
   {
     "city_id": 1,
     "name": "Azerbaijan Carpet Museum",
+    "name_az": "Azərbaycan Xalçası Muzeyi",
     "category": "attraction",
     "lat": 40.35986,
     "lon": 49.835574,
@@ -236,6 +249,7 @@
   {
     "city_id": 1,
     "name": "The National History Museum of Azerbaijan",
+    "name_az": "Milli Azərbaycan Tarixi Muzeyi",
     "category": "attraction",
     "lat": 40.369348,
     "lon": 49.840071,
@@ -254,6 +268,7 @@
   {
     "city_id": 1,
     "name": "Underground Bath of Baku",
+    "name_az": "Yeraltı hamam",
     "category": "attraction",
     "lat": 40.368656,
     "lon": 49.836733,
@@ -272,6 +287,7 @@
   {
     "city_id": 1,
     "name": "Baku Zoo",
+    "name_az": "Bakı Zooparkı",
     "category": "attraction",
     "lat": 40.393416,
     "lon": 49.850518,
@@ -290,6 +306,7 @@
   {
     "city_id": 1,
     "name": "Fountains Square",
+    "name_az": "Fəvvarələr Meydanı",
     "category": "attraction",
     "lat": 40.370939,
     "lon": 49.83683,
@@ -308,6 +325,7 @@
   {
     "city_id": 1,
     "name": "Flame Towers",
+    "name_az": "Flame Towers",
     "category": "attraction",
     "lat": 40.359984,
     "lon": 49.826247,
@@ -326,6 +344,7 @@
   {
     "city_id": 2,
     "name": "Sheki Saray Hotel",
+    "name_az": "Şəki Saray Otel",
     "category": "hotel",
     "lat": 41.2029,
     "lon": 47.178549,
@@ -344,6 +363,7 @@
   {
     "city_id": 2,
     "name": "Karvansaray Hotel",
+    "name_az": "Karvansaray Hotel",
     "category": "hotel",
     "lat": 41.201022,
     "lon": 47.194078,
@@ -362,6 +382,7 @@
   {
     "city_id": 2,
     "name": "Macara Sheki City Hotel",
+    "name_az": "Macara Otel",
     "category": "hotel",
     "lat": 41.204247,
     "lon": 47.174396,
@@ -380,6 +401,7 @@
   {
     "city_id": 2,
     "name": "Qonaq Evi Şah İsmayıl",
+    "name_az": "Qonaq Evi Şah İsmayıl",
     "category": "hotel",
     "lat": 41.200369,
     "lon": 47.175561,
@@ -398,6 +420,7 @@
   {
     "city_id": 2,
     "name": "Chalabi Xan",
+    "name_az": "Çələbi Xan Restoranı",
     "category": "restaurant",
     "lat": 41.203022,
     "lon": 47.179497,
@@ -416,6 +439,7 @@
   {
     "city_id": 2,
     "name": "Ali Mammadin Piti House",
+    "name_az": "Əli Məmməd Pitisi",
     "category": "restaurant",
     "lat": 41.204187,
     "lon": 47.176862,
@@ -434,6 +458,7 @@
   {
     "city_id": 2,
     "name": "Hunters corner",
+    "name_az": "Ovçular Məkanı",
     "category": "restaurant",
     "lat": 41.200573,
     "lon": 47.186461,
@@ -452,6 +477,7 @@
   {
     "city_id": 2,
     "name": "Bizim Ailə restoran",
+    "name_az": "Bizim Ailə restoran",
     "category": "restaurant",
     "lat": 41.202572,
     "lon": 47.179907,
@@ -470,6 +496,7 @@
   {
     "city_id": 2,
     "name": "Sərin Restoran",
+    "name_az": "Sərin Restoran",
     "category": "restaurant",
     "lat": 41.196461,
     "lon": 47.167243,
@@ -488,6 +515,7 @@
   {
     "city_id": 2,
     "name": "Dadlılar Kafe",
+    "name_az": "Dadlılar Kafe",
     "category": "restaurant",
     "lat": 41.200176,
     "lon": 47.189407,
@@ -506,6 +534,7 @@
   {
     "city_id": 2,
     "name": "Shaki Khan Palace",
+    "name_az": "Şəki Xan Sarayı",
     "category": "attraction",
     "lat": 41.204415,
     "lon": 47.197592,
@@ -524,6 +553,7 @@
   {
     "city_id": 2,
     "name": "Sheki fortress",
+    "name_az": "Şəki Qalası",
     "category": "attraction",
     "lat": 41.204088,
     "lon": 47.196955,
@@ -542,6 +572,7 @@
   {
     "city_id": 2,
     "name": "Upper Caravanserai",
+    "name_az": "Yuxarı Karvansara",
     "category": "attraction",
     "lat": 41.200961,
     "lon": 47.194064,
@@ -560,6 +591,7 @@
   {
     "city_id": 2,
     "name": "Three Saints Church in Sheki Fortress",
+    "name_az": "Üç Müqəddəs Kilsəs",
     "category": "attraction",
     "lat": 41.203405,
     "lon": 47.196874,
@@ -578,6 +610,7 @@
   {
     "city_id": 2,
     "name": "Shaki Museum of History and Local Lore",
+    "name_az": "Şəki Tarix-Diyarşünaslıq Muzeyi",
     "category": "attraction",
     "lat": 41.203581,
     "lon": 47.196015,
@@ -596,6 +629,7 @@
   {
     "city_id": 2,
     "name": "Mirza Fatali Akhundov's House Museum",
+    "name_az": "Mirzə Fətəli Axundovun Ev Muzeyi",
     "category": "attraction",
     "lat": 41.202233,
     "lon": 47.199161,
@@ -614,6 +648,7 @@
   {
     "city_id": 2,
     "name": "Juma Masjid",
+    "name_az": "Şəki Cümə Məscidi",
     "category": "attraction",
     "lat": 41.202487,
     "lon": 47.181222,
@@ -632,6 +667,7 @@
   {
     "city_id": 2,
     "name": "Shakikhanov (Winter) Palace",
+    "name_az": "Şəkixanovlar Ev Muzeyi",
     "category": "attraction",
     "lat": 41.202646,
     "lon": 47.190309,
@@ -650,6 +686,7 @@
   {
     "city_id": 3,
     "name": "Qafqaz Tufandag Mountain Resort Hotel",
+    "name_az": "Tufan Dağ Xizək - Durca",
     "category": "hotel",
     "lat": 41.033035,
     "lon": 47.888233,
@@ -668,6 +705,7 @@
   {
     "city_id": 3,
     "name": "Qafqaz Thermal & SPA Hotel",
+    "name_az": "Qafqaz Thermal & SPA Hotel",
     "category": "hotel",
     "lat": 40.880753,
     "lon": 47.855948,
@@ -686,6 +724,7 @@
   {
     "city_id": 3,
     "name": "Hill Chalet Hotel Gabala",
+    "name_az": "Hill Chalet Hotel Gabala",
     "category": "hotel",
     "lat": 41.000476,
     "lon": 47.858808,
@@ -704,6 +743,7 @@
   {
     "city_id": 3,
     "name": "Karvan Motel",
+    "name_az": "Karvan",
     "category": "hotel",
     "lat": 40.977501,
     "lon": 47.85167,
@@ -722,6 +762,7 @@
   {
     "city_id": 3,
     "name": "Chalet Steak and Wine House",
+    "name_az": "Chalet Steak and Wine House",
     "category": "restaurant",
     "lat": 41.043728,
     "lon": 47.871008,
@@ -740,6 +781,7 @@
   {
     "city_id": 3,
     "name": "Qebele Events Park",
+    "name_az": "Qebele Events Park",
     "category": "restaurant",
     "lat": 40.952011,
     "lon": 47.923966,
@@ -758,6 +800,7 @@
   {
     "city_id": 3,
     "name": "Uzundərə restoranı",
+    "name_az": "Uzundərə restoranı",
     "category": "restaurant",
     "lat": 40.941976,
     "lon": 47.829209,
@@ -776,6 +819,7 @@
   {
     "city_id": 3,
     "name": "Nohur Göl Coast Kafe",
+    "name_az": "Nohur Göl Coast Kafe",
     "category": "restaurant",
     "lat": 40.953914,
     "lon": 47.875435,
@@ -794,6 +838,7 @@
   {
     "city_id": 3,
     "name": "Qəbələ Restoranı Körpü",
+    "name_az": "Qəbələ Restoranı Körpü",
     "category": "restaurant",
     "lat": 40.975173,
     "lon": 47.862457,
@@ -812,6 +857,7 @@
   {
     "city_id": 3,
     "name": "Qəbələ Vadisi Restoran",
+    "name_az": "Qəbələ Vadisi Restoran",
     "category": "restaurant",
     "lat": 40.974207,
     "lon": 47.865293,
@@ -830,6 +876,7 @@
   {
     "city_id": 3,
     "name": "Gabaland Entertainment",
+    "name_az": "Qəbələnd Əyləncə Parkı",
     "category": "attraction",
     "lat": 41.002171,
     "lon": 47.877596,
@@ -848,6 +895,7 @@
   {
     "city_id": 3,
     "name": "Nohur gölü",
+    "name_az": "Nohur gölü",
     "category": "attraction",
     "lat": 40.960295,
     "lon": 47.882122,
@@ -866,6 +914,7 @@
   {
     "city_id": 3,
     "name": "7 gözəl şəlalə",
+    "name_az": "7 gözəl şəlalə",
     "category": "attraction",
     "lat": 40.975834,
     "lon": 47.915293,
@@ -884,6 +933,7 @@
   {
     "city_id": 3,
     "name": "Gabala archeological center",
+    "name_az": "Çuxur Qəbələ muzeyi",
     "category": "attraction",
     "lat": 40.890783,
     "lon": 47.706069,
@@ -902,6 +952,7 @@
   {
     "city_id": 3,
     "name": "The ruins of the ancient city walls of Gabala",
+    "name_az": "Qədim Qəbələ Darvazası",
     "category": "attraction",
     "lat": 40.883802,
     "lon": 47.706457,
@@ -920,6 +971,7 @@
   {
     "city_id": 3,
     "name": "Church of Saint Elisæus Chotari",
+    "name_az": "Müqəddəs Yelisey kilsəsi Jotari",
     "category": "attraction",
     "lat": 40.92895,
     "lon": 47.657978,
@@ -938,6 +990,7 @@
   {
     "city_id": 3,
     "name": "Heydər Əliyev parkı",
+    "name_az": "Heydər Əliyev parkı",
     "category": "attraction",
     "lat": 40.979541,
     "lon": 47.852183,
@@ -956,6 +1009,7 @@
   {
     "city_id": 3,
     "name": "Khal-khal waterfall",
+    "name_az": "Xalxal Şəlaləsi",
     "category": "attraction",
     "lat": 41.09786,
     "lon": 47.558744,

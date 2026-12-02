@@ -299,7 +299,7 @@ _ALLOWED_INTERPOLATIONS = {
     "' AND '.join(clauses)",
     "', '.join(('?' for _ in categories))",
     "', '.join(('?' for _ in indoor_outdoor))",
-    "', '.join('?' * 17)",
+    "', '.join('?' * 18)",
     "', '.join('?' * 10)",
 }
 

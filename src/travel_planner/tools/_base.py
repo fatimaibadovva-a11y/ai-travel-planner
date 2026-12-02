@@ -19,6 +19,9 @@ from travel_planner.tools._http import HttpError
 current_run_id: ContextVar[str] = ContextVar("current_run_id", default="no-run")
 """Set by the agent for each task, so every log line can be traced to one run."""
 
+current_language: ContextVar[str] = ContextVar("current_language", default="en")
+"""Language of the user's request ("az" or "en"). Tools use it to pick place display names."""
+
 
 class ToolCallError(Exception):
     """Raised inside a tool to return an actionable ToolError instead of a result."""

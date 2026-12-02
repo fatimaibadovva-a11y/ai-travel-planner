@@ -27,6 +27,11 @@ class Place(DomainModel):
     place_id: int = Field(ge=1)
     city_id: int = Field(ge=1)
     name: NonEmptyStr
+    """English name."""
+
+    name_az: NonEmptyStr | None = None
+    """Azerbaijani name (OSM name:az, else the local name); ``None`` means use ``name``."""
+
     category: NonEmptyStr
     """Category key from the ``place_categories`` table, e.g. ``museum``."""
 
@@ -46,6 +51,14 @@ class Place(DomainModel):
 
     source: NonEmptyStr
     last_updated: date
+
+    def display_name(self, language: str) -> str:
+        """The name to show for a request in ``language`` ("az" or "en")."""
+        return self.name_az if language == "az" and self.name_az else self.name
+
+    @property
+    def is_free(self) -> bool:
+        return self.estimated_price_min == 0 and self.estimated_price_max == 0
 
     @model_validator(mode="after")
     def _check_price_range(self) -> "Place":

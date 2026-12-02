@@ -46,7 +46,7 @@ from travel_planner.agent.prompts import PROMPT_VERSION, get_parse_prompt, get_s
 from travel_planner.agent.state import AgentState, TripInfo
 from travel_planner.db.repositories import PlaceRepository
 from travel_planner.domain import DayPlan, Place, PlanItem, TimeSlot, TripPlan
-from travel_planner.tools._base import open_db
+from travel_planner.tools._base import current_language, open_db
 from travel_planner.tools.cost import estimate_cost, validate_budget
 from travel_planner.tools.places import search_places
 from travel_planner.tools.plan_update import UpdateTripDayInput, replace_day
@@ -54,6 +54,7 @@ from travel_planner.tools.registry import LLM_TOOLS
 
 MAX_PLAN_ATTEMPTS = 2
 LANGUAGE_NAMES = {"az": "Azerbaijani", "en": "English"}
+FREE_TEXT = {"az": "pulsuz", "en": "free"}
 
 # --- structured LLM outputs ----------------------------------------------------------------------
 
@@ -201,6 +202,20 @@ def _plan(state: AgentState) -> TripPlan:
 def _load_places(ids: set[int]) -> dict[int, Place]:
     with open_db() as conn:
         return PlaceRepository(conn).get_many(ids)
+
+
+def _use_request_language(state: AgentState) -> str:
+    """Make tools in this node show place names in the language of the request."""
+    language = state.get("language") or "en"
+    current_language.set(language)
+    return language
+
+
+def price_text(place: Place, language: str) -> str:
+    """E.g. "5-10 AZN", or "pulsuz" / "free" when the place costs nothing."""
+    if place.is_free:
+        return FREE_TEXT.get(language, FREE_TEXT["en"])
+    return f"{place.estimated_price_min}-{place.estimated_price_max} {place.currency}"
 
 
 def _bad_weather_days(state: AgentState, plan: TripPlan) -> set[int]:
@@ -381,6 +396,7 @@ def build_graph(  # noqa: C901 - one closure per node keeps the wiring readable 
         }
 
     def tools(state: AgentState) -> dict[str, Any]:
+        _use_request_language(state)
         last = state["messages"][-1]
         calls = last.tool_calls  # type: ignore[union-attr]
         if state.get("tool_calls", 0) + len(calls) > limits.max_tool_calls:
@@ -459,6 +475,7 @@ def build_graph(  # noqa: C901 - one closure per node keeps the wiring readable 
         return update
 
     def compute(state: AgentState) -> dict[str, Any]:
+        _use_request_language(state)
         trip = _trip(state)
         cost = estimate_cost.invoke({"plan": state["plan"], "travelers": trip.travelers})
         if _is_tool_error(cost):
@@ -485,6 +502,7 @@ def build_graph(  # noqa: C901 - one closure per node keeps the wiring readable 
 
     def fixer(state: AgentState) -> dict[str, Any]:
         """One fix round: swap each top cost item for the cheapest cheaper place of its category."""
+        language = _use_request_language(state)
         trip, plan = _trip(state), _plan(state)
         places = _load_places(plan.place_ids())
         bad_days = _bad_weather_days(state, plan)
@@ -520,7 +538,7 @@ def build_graph(  # noqa: C901 - one closure per node keeps the wiring readable 
                 current = places[plan.hotel_place_id]
                 if alt := cheaper("hotel", current, indoor=False):
                     plan = plan.model_copy(update={"hotel_place_id": alt["place_id"]})
-                    changes.append(f"hotel: {current.name} → {alt['name']}")
+                    changes.append(f"hotel: {current.display_name(language)} → {alt['name']}")
             elif category == "activities" and item.get("place_id") in places:
                 current = places[item["place_id"]]
                 days = {
@@ -531,7 +549,7 @@ def build_graph(  # noqa: C901 - one closure per node keeps the wiring readable 
                 }
                 if alt := cheaper("attraction", current, indoor=bool(days & bad_days)):
                     plan = _swap_place(plan, current.place_id, alt["place_id"])
-                    changes.append(f"attraction: {current.name} → {alt['name']}")
+                    changes.append(f"attraction: {current.display_name(language)} → {alt['name']}")
             elif category == "meals":
                 restaurants = sorted(
                     (
@@ -546,7 +564,9 @@ def build_graph(  # noqa: C901 - one closure per node keeps the wiring readable 
                 for current in restaurants:
                     if alt := cheaper("restaurant", current, indoor=False):
                         plan = _swap_place(plan, current.place_id, alt["place_id"])
-                        changes.append(f"restaurant: {current.name} → {alt['name']}")
+                        changes.append(
+                            f"restaurant: {current.display_name(language)} → {alt['name']}"
+                        )
                         break
         return {
             "plan": plan.model_dump(mode="json"),
@@ -558,6 +578,7 @@ def build_graph(  # noqa: C901 - one closure per node keeps the wiring readable 
         }
 
     def update_day(state: AgentState) -> dict[str, Any]:
+        _use_request_language(state)
         if not state.get("plan"):
             return {"errors": ["There is no plan yet to change. Ask for a trip plan first."]}
         plan, trip = _plan(state), _trip(state)
@@ -647,7 +668,8 @@ def build_graph(  # noqa: C901 - one closure per node keeps the wiring readable 
             SystemMessage(system_prompt),
             HumanMessage(
                 f"Write the final answer for the user in {LANGUAGE_NAMES[language]}, using only "
-                "the data below. Copy every number exactly; do not calculate anything. Say that "
+                "the data below. Copy every number exactly; do not calculate anything. Copy place "
+                "names exactly as written in the data and never translate them. Say that "
                 "prices are sample estimates. If the budget is exceeded, explain why and suggest a "
                 "bigger budget, fewer days or cheaper options. If intent is 'other', explain what "
                 "you can and cannot do.\n\nDATA (JSON):\n"
@@ -755,16 +777,17 @@ def describe_state(state: AgentState) -> dict[str, Any]:
         "note": "All prices are sample estimates.",
     }
     if state.get("plan"):
+        language = state.get("language") or "en"
         plan = TripPlan.model_validate(state["plan"])
         places = _load_places(plan.place_ids())
 
         def describe(place_id: int) -> dict[str, Any]:
             p = places[place_id]
             return {
-                "name": p.name,
+                "name": p.display_name(language),
                 "category": p.category,
                 "indoor_outdoor": p.indoor_outdoor.value,
-                "price_range": f"{p.estimated_price_min}-{p.estimated_price_max} {p.currency}",
+                "price_range": price_text(p, language),
             }
 
         data["plan"] = {

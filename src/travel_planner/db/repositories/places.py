@@ -15,7 +15,7 @@ from travel_planner.domain import GeoPoint, IndoorOutdoor, Place
 MAX_SEARCH_LIMIT = 100
 
 _PLACE_COLUMNS = """
-    place_id, city_id, name, category, lat, lon, indoor_outdoor,
+    place_id, city_id, name, name_az, category, lat, lon, indoor_outdoor,
     estimated_price_min, estimated_price_max, currency, estimated_visit_duration_min,
     opening_hours, description, osm_type, osm_id, source, last_updated
 """
@@ -42,11 +42,12 @@ class PlaceRepository:
 
     def add(self, place: Place) -> None:
         self._conn.execute(
-            f"INSERT INTO places ({_PLACE_COLUMNS}) VALUES ({', '.join('?' * 17)})",  # noqa: S608
+            f"INSERT INTO places ({_PLACE_COLUMNS}) VALUES ({', '.join('?' * 18)})",  # noqa: S608
             (
                 place.place_id,
                 place.city_id,
                 place.name,
+                place.name_az,
                 place.category,
                 place.location.lat,
                 place.location.lon,
@@ -134,6 +135,7 @@ def _row_to_place(row: sqlite3.Row) -> Place:
         place_id=row["place_id"],
         city_id=row["city_id"],
         name=row["name"],
+        name_az=row["name_az"],
         category=row["category"],
         location=GeoPoint(lat=row["lat"], lon=row["lon"]),
         indoor_outdoor=row["indoor_outdoor"],

@@ -22,6 +22,9 @@ def test_seed_loads_54_places_inside_their_city_bbox(db: sqlite3.Connection) -> 
     assert outside == []
     names = {p.name for p in places}
     assert "Qəbələ Vadisi Restoran" in names  # Azerbaijani letters survive the round trip
+    assert all(p.name_az for p in places)  # every place has an Azerbaijani name
+    palace = next(p for p in places if p.name == "Palace of the Shirvanshahs")
+    assert palace.name_az is not None and palace.name_az.startswith("Şirvanşahlar Sarayı")
 
 
 def test_seeding_again_skips_duplicates(db: sqlite3.Connection) -> None:

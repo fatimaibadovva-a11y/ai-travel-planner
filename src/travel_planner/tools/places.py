@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 
 from travel_planner.db.repositories import CountryRepository, PlaceRepository
 from travel_planner.domain import IndoorOutdoor
-from travel_planner.tools._base import open_db, resolve_city, run_tool
+from travel_planner.tools._base import current_language, open_db, resolve_city, run_tool
 
 Category = Literal["hotel", "restaurant", "attraction"]
 IndoorFilter = Literal["indoor", "outdoor", "any"]
@@ -70,7 +70,7 @@ def find_places(args: SearchPlacesInput) -> SearchPlacesResult:
         places=[
             PlaceSummary(
                 place_id=p.place_id,
-                name=p.name,
+                name=p.display_name(current_language.get()),
                 category=p.category,
                 indoor_outdoor=p.indoor_outdoor.value,
                 price_min=p.estimated_price_min,
