@@ -4,6 +4,8 @@
   and is inserted only when missing.
 - Places come from places.json. Every record is validated with Pydantic before anything is written.
   A place whose name already exists in the same city is skipped, so seeding can be run again safely.
+- name_az_overrides.json (optional) fixes obvious problems in the OSM Azerbaijani names. places.json
+  keeps the raw OSM value; an override that matches no place is an error.
 """
 
 import csv
@@ -68,6 +70,15 @@ class SeedPlace(DomainModel):
     last_updated: date
 
 
+class NameAzOverride(DomainModel):
+    """One record of name_az_overrides.json: the place (city + English name) and its fixed name."""
+
+    city_id: int = Field(ge=1)
+    name: NonEmptyStr
+    name_az: NonEmptyStr
+    reason: NonEmptyStr
+
+
 @dataclass
 class SeedReport:
     inserted: dict[str, int] = field(default_factory=dict)
@@ -76,7 +87,9 @@ class SeedReport:
 
 def seed_database(conn: sqlite3.Connection, seed_dir: Path) -> SeedReport:
     """Validate places.json, then insert missing reference rows and new places (one transaction)."""
-    places = load_places(seed_dir / "places.json")
+    places = apply_name_az_overrides(
+        load_places(seed_dir / "places.json"), seed_dir / "name_az_overrides.json"
+    )
     report = SeedReport()
     with conn:
         _seed_reference(conn, seed_dir, report)
@@ -93,6 +106,27 @@ def load_places(path: Path) -> list[SeedPlace]:
         error = exc.errors()[0]
         where = "".join(f"[{p}]" if isinstance(p, int) else f".{p}" for p in error["loc"])
         raise SeedError(f"{path.name}{where}: {error['msg']}") from exc
+
+
+def apply_name_az_overrides(places: list[SeedPlace], path: Path) -> list[SeedPlace]:
+    """Replace ``name_az`` for the places listed in ``path``. A missing file means no overrides."""
+    if not path.exists():
+        return places
+    try:
+        overrides = TypeAdapter(list[NameAzOverride]).validate_json(path.read_bytes())
+    except ValidationError as exc:
+        raise SeedError(f"{path.name}: {exc.errors()[0]['msg']}") from exc
+    by_key = {(o.city_id, normalize_name(o.name)): o for o in overrides}
+    result = []
+    for seed in places:
+        override = by_key.pop((seed.city_id, normalize_name(seed.name)), None)
+        result.append(
+            seed if override is None else seed.model_copy(update={"name_az": override.name_az})
+        )
+    if by_key:
+        unknown = ", ".join(f"'{o.name}' (city {o.city_id})" for o in by_key.values())
+        raise SeedError(f"{path.name}: no place matches {unknown}")
+    return result
 
 
 def _read_csv(path: Path) -> list[dict[str, str]]:

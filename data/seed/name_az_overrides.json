@@ -1,0 +1,38 @@
+[
+  {
+    "city_id": 1,
+    "name": "Palace of the Shirvanshahs",
+    "name_az": "Şirvanşahlar Sarayı",
+    "reason": "OSM name has the city appended ('Şirvanşahlar Sarayı Bakı')"
+  },
+  {
+    "city_id": 1,
+    "name": "Pizza Hut",
+    "name_az": "Pizza Hut",
+    "reason": "OSM name has the branch location appended ('Pizza Hut Fəvvarələr Meydanı')"
+  },
+  {
+    "city_id": 1,
+    "name": "Sedef National Cuisine",
+    "name_az": "Sədəf Milli Mətbəx",
+    "reason": "OSM name has the branch location appended ('Sədəf Milli Mətbəx - Bulvar')"
+  },
+  {
+    "city_id": 1,
+    "name": "Məhlə Kafe",
+    "name_az": "Məhlə Kafe",
+    "reason": "OSM name is a Latin transliteration without Azerbaijani letters ('Mehle')"
+  },
+  {
+    "city_id": 2,
+    "name": "Three Saints Church in Sheki Fortress",
+    "name_az": "Üç Müqəddəs Kilsə",
+    "reason": "typo in OSM name ('Üç Müqəddəs Kilsəs')"
+  },
+  {
+    "city_id": 3,
+    "name": "Qafqaz Tufandag Mountain Resort Hotel",
+    "name_az": "Qafqaz Tufandağ Mountain Resort Hotel",
+    "reason": "OSM name is the ski area, not the hotel ('Tufan Dağ Xizək - Durca')"
+  }
+]
