@@ -1,0 +1,295 @@
+"""Build docs/evaluation_report.md and docs/evaluation_chart.html from eval/results/*.jsonl.
+
+Usage: python eval/report.py
+
+For each (model, prompt version) the latest run that covers all cases in eval/test_cases.yaml is
+used. Runs in eval/results/invalid/ are ignored.
+"""
+
+import json
+import statistics
+import sys
+from collections import defaultdict
+from pathlib import Path
+from typing import Any
+
+import plotly.graph_objects as go
+from plotly.subplots import make_subplots
+
+sys.path.insert(0, str(Path(__file__).parent))
+from run_eval import RESULTS_DIR, load_cases  # noqa: E402
+
+DOCS = Path(__file__).parents[1] / "docs"
+REPORT = DOCS / "evaluation_report.md"
+CHART = DOCS / "evaluation_chart.html"
+LLM_TOOLS = {"get_weather", "search_places", "distance"}
+
+Record = dict[str, Any]
+
+
+def load_runs() -> dict[tuple[str, str], list[Record]]:
+    """Latest full run per (model_name, prompt_version)."""
+    case_count = len(load_cases())
+    runs: dict[tuple[str, str], list[Record]] = {}
+    for path in sorted(RESULTS_DIR.glob("*.jsonl")):  # names start with a timestamp
+        records = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+        if len(records) == case_count:
+            key = (records[0]["model_name"], records[0]["prompt_version"])
+            runs[key] = records  # later files overwrite earlier ones
+    return runs
+
+
+def metrics(records: list[Record], expected_tools: dict[str, list[str]]) -> dict[str, Any]:
+    with_tools = [r for r in records if expected_tools[r["test_id"]]]
+    tool_hits = sum(
+        _in_order(expected_tools[r["test_id"]], r.get("tool_order", [])) for r in with_tools
+    )
+    llm_calls = [c for r in records for c in r["tool_calls"] if c["name"] in LLM_TOOLS]
+    ok_calls = sum(c["status"] == "ok" for c in llm_calls)
+    # Only real invented ids count; the same check also fails when there is no plan at all.
+    invented_ids = sum(
+        "not returned by search_places" in (r["failure_reason"] or "") for r in records
+    )
+    durations = [r["duration_s"] for r in records]
+    costs = [r["cost_usd"] for r in records if r["cost_usd"] is not None]
+    return {
+        "cases": len(records),
+        "passed": sum(r["passed"] for r in records),
+        "success": sum(r["passed"] for r in records) / len(records),
+        "tool_selection": tool_hits / len(with_tools) if with_tools else None,
+        "parameter": ok_calls / len(llm_calls) if llm_calls else None,
+        "tool_errors": len(llm_calls) - ok_calls,
+        "invented_ids": invented_ids,
+        "steps": statistics.mean(r["steps"] for r in records),
+        "latency": statistics.mean(durations),
+        "latency_p90": statistics.quantiles(durations, n=10)[-1]
+        if len(durations) > 1
+        else durations[0],
+        "cost": statistics.mean(costs) if costs else None,
+        "cost_total": sum(costs) if costs else None,
+        "input_tokens": statistics.mean(r["input_tokens"] for r in records),
+        "output_tokens": statistics.mean(r["output_tokens"] for r in records),
+    }
+
+
+def _in_order(expected: list[str], actual: list[str]) -> bool:
+    remaining = iter(actual)
+    return all(any(name == tool for tool in remaining) for name in expected)
+
+
+def _pct(value: float | None) -> str:
+    return "-" if value is None else f"{value:.0%}"
+
+
+def _usd(value: float | None, digits: int = 4) -> str:
+    return "-" if value is None else f"${value:.{digits}f}"
+
+
+def table(rows: list[tuple[str, dict[str, Any]]]) -> str:
+    lines = [
+        "| Model · prompt | Passed | Success | Tool selection | Parameters | Tool-call errors | "
+        "Invented place_ids | Avg steps | Avg latency (p90) | Cost / task |",
+        "|---|---|---|---|---|---|---|---|---|---|",
+    ]
+    for label, m in rows:
+        lines.append(
+            f"| {label} | {m['passed']}/{m['cases']} | {_pct(m['success'])} | "
+            f"{_pct(m['tool_selection'])} | {_pct(m['parameter'])} | {m['tool_errors']} | "
+            f"{m['invented_ids']} | {m['steps']:.1f} | "
+            f"{m['latency']:.1f}s ({m['latency_p90']:.1f}s) | "
+            f"{_usd(m['cost'])} |"
+        )
+    return "\n".join(lines)
+
+
+def failures(runs: dict[tuple[str, str], list[Record]]) -> str:
+    lines = ["| Model · prompt | Case | Language | Failed checks |", "|---|---|---|---|"]
+    count = 0
+    for (model, prompt), records in sorted(runs.items()):
+        for r in records:
+            if not r["passed"]:
+                count += 1
+                reason = (r["failure_reason"] or "").replace("|", "/")[:220]
+                lines.append(
+                    f"| {model} · {prompt} | `{r['test_id']}` | {r['language']} | {reason} |"
+                )
+    return "\n".join(lines) if count else "No failed cases in the runs above."
+
+
+def chart(rows: list[tuple[str, dict[str, Any]]]) -> None:
+    labels = [label for label, _ in rows]
+    figure = make_subplots(
+        rows=1, cols=2, subplot_titles=("Success rate (22 cases)", "Cost per task (USD, log scale)")
+    )
+    figure.add_trace(
+        go.Bar(x=labels, y=[m["success"] * 100 for _, m in rows],
+               text=[f"{m['passed']}/{m['cases']}" for _, m in rows], name="success %"),
+        row=1, col=1,
+    )  # fmt: skip
+    figure.add_trace(
+        go.Bar(x=labels, y=[m["cost"] or 0 for _, m in rows],
+               text=[_usd(m["cost"]) for _, m in rows], name="cost / task"),
+        row=1, col=2,
+    )  # fmt: skip
+    figure.update_yaxes(range=[0, 105], title_text="%", row=1, col=1)
+    figure.update_yaxes(type="log", title_text="USD", row=1, col=2)
+    figure.update_layout(showlegend=False, height=480, title="AI Travel Planner: model comparison")
+    figure.write_html(CHART, include_plotlyjs="cdn")
+
+
+def model_choice(
+    runs: dict[tuple[str, str], list[Record]], expected_tools: dict[str, list[str]]
+) -> str:
+    """Rank the latest prompt version's runs: success first, then cost, then latency."""
+    latest = max(prompt for _, prompt in runs)
+    ranked = sorted(
+        (
+            (model, metrics(records, expected_tools))
+            for (model, prompt), records in runs.items()
+            if prompt == latest
+        ),
+        key=lambda item: (-item[1]["success"], item[1]["cost"] or 0, item[1]["latency"]),
+    )
+    best_model, best = ranked[0]
+    lines = [f"Ranking on prompt {latest} (success, then cost per task, then latency):", ""]
+    for position, (model, m) in enumerate(ranked, start=1):
+        lines.append(
+            f"{position}. **{model}**: {m['passed']}/{m['cases']} passed, "
+            f"{_usd(m['cost'])} per task, {m['latency']:.1f}s average ({m['steps']:.1f} steps)."
+        )
+    others = [m["cost"] for _, m in ranked[1:] if m["cost"]]
+    ratio = max(others) / best["cost"] if others and best["cost"] else 1
+    earlier = [
+        metrics(records, expected_tools)
+        for (model, prompt), records in runs.items()
+        if model == best_model and prompt != latest
+    ]
+    robust = bool(earlier) and all(m["success"] == 1 for m in earlier)
+    lines += [
+        "",
+        f"**Choice: {best_model}.** Best success rate on prompt {latest} at the lowest cost "
+        f"(up to {ratio:.0f}x cheaper per task than the alternatives)"
+        + (", and it passed every case on the earlier prompt too." if robust else "."),
+        "",
+        "Caveats: the checks test rules (tools, numbers, budget, safety, language), not the "
+        "style or helpfulness of the written answer, and 22 cases is a small sample. "
+        "Claude Sonnet 5.5 is the alternative when answer quality is judged by people; "
+        "Qwen3 235B is the open-weight option (self-hostable), but it needed prompt v2 to pass, "
+        "uses more steps and is slower.",
+    ]
+    return "\n".join(lines)
+
+
+def main() -> int:
+    cases = load_cases()
+    expected_tools = {c.id: list(c.expected_tools) for c in cases}
+    runs = load_runs()
+    if not runs:
+        print("no full runs in eval/results", file=sys.stderr)
+        return 1
+
+    overall = [
+        (f"{model} · {prompt}", metrics(r, expected_tools))
+        for (model, prompt), r in sorted(runs.items())
+    ]
+    by_language = {
+        language: [
+            (
+                f"{model} · {prompt}",
+                metrics([x for x in r if x["language"] == language], expected_tools),
+            )
+            for (model, prompt), r in sorted(runs.items())
+        ]
+        for language in ("az", "en")
+    }
+    by_category: dict[str, dict[str, str]] = defaultdict(dict)
+    for (model, prompt), records in sorted(runs.items()):
+        for record in records:
+            cell = by_category[record["category"]].setdefault(f"{model} · {prompt}", "")
+            by_category[record["category"]][f"{model} · {prompt}"] = cell + (
+                "✓" if record["passed"] else "✗"
+            )
+    labels = [label for label, _ in overall]
+    category_lines = ["| Category | " + " | ".join(labels) + " |", "|---|" + "---|" * len(labels)]
+    for category, cells in by_category.items():
+        category_lines.append(
+            f"| {category} | " + " | ".join(cells.get(label, "") for label in labels) + " |"
+        )
+
+    chart(overall)
+    sources = "\n".join(
+        f"- {model} · {prompt}: `{records[0]['run_id']}.jsonl`"
+        for (model, prompt), records in sorted(runs.items())
+    )
+    REPORT.write_text(
+        TEMPLATE.format(
+            overall=table(overall),
+            az=table(by_language["az"]),
+            en=table(by_language["en"]),
+            categories="\n".join(category_lines),
+            failures=failures(runs),
+            sources=sources,
+            choice=model_choice(runs, expected_tools),
+            case_count=len(cases),
+        ),
+        encoding="utf-8",
+    )
+    print(f"wrote {REPORT} and {CHART}")
+    return 0
+
+
+TEMPLATE = """# Evaluation report
+
+Generated by `python eval/report.py` from `eval/results/*.jsonl` ({case_count} cases in
+`eval/test_cases.yaml`: 11 Azerbaijani, 11 English). For each model and prompt version the latest
+full run is used. Interactive chart: [evaluation_chart.html](evaluation_chart.html).
+
+## Metrics
+
+- **Success**: cases where every automatic check passed (checks per case in `eval/test_cases.yaml`).
+- **Tool selection**: cases with expected tools where those tools were called in the expected order
+  (other calls in between are allowed).
+- **Parameters**: share of the model's own tool calls (get_weather, search_places, distance) that
+  ran without a tool error, i.e. with valid arguments.
+- **Tool-call errors**: number of those calls that failed (for example an unknown city).
+- **Invented place_ids**: cases whose final plan contained a place_id that search_places never
+  returned (the graph rejects these, so this should be 0).
+- **Avg steps**: graph nodes per case. **Latency**: wall time per case. **Cost / task**: provider
+  list prices from `eval/prices.yaml` (input + output tokens).
+
+## All cases
+
+{overall}
+
+## Azerbaijani cases
+
+{az}
+
+## English cases
+
+{en}
+
+## Results by category (one mark per case)
+
+{categories}
+
+## Failed cases
+
+{failures}
+
+The full answer, tool calls and per-check results of every case are in the JSONL files. Failures
+that came from bugs in our code (found by earlier runs and fixed) and the prompt v1 → v2 change are
+explained in [prompt_changelog.md](prompt_changelog.md).
+
+## Final model choice
+
+{choice}
+
+## Sources
+
+{sources}
+"""
+
+
+if __name__ == "__main__":
+    sys.exit(main())
