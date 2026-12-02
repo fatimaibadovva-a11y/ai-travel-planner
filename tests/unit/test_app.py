@@ -70,10 +70,29 @@ def test_app_renders_the_request_form() -> None:
 def test_app_renders_a_plan_in_azerbaijani_with_readable_steps() -> None:
     app = AppTest.from_file(str(APP), default_timeout=60)
     app.session_state["result"] = RESULT
-    app.session_state["steps"] = ["📝 Sorğu təhlil edilir"]
+    app.session_state["steps"] = ["node:parse_request", "tool:get_weather"]
     app.run()
 
     assert not app.exception
     assert [tab.label for tab in app.tabs] == ["1-ci gün"]
     assert "Agentin addımları" in [e.label for e in app.expander]
-    assert "otel: Four Seasons → Mirage Inn" in "".join(m.value for m in app.markdown)
+    text = "".join(m.value for m in app.markdown)
+    assert "otel: Four Seasons → Mirage Inn" in text
+    assert "Hava proqnozu alınır (Open-Meteo)" in text
+
+
+def test_app_switches_the_whole_interface_to_english() -> None:
+    app = AppTest.from_file(str(APP), default_timeout=60)
+    app.session_state["result"] = RESULT
+    app.session_state["steps"] = ["node:parse_request", "tool:get_weather"]
+    app.session_state["ui_lang"] = "en"
+    app.run()
+
+    assert not app.exception
+    assert app.text_area[0].label == "Trip request"
+    assert [tab.label for tab in app.tabs] == ["Day 1"]
+    assert "Agent steps" in [e.label for e in app.expander]
+    text = "".join(m.value for m in app.markdown)
+    assert "hotel: Four Seasons → Mirage Inn" in text
+    assert "Getting the weather forecast (Open-Meteo)" in text
+    assert "Agentin" not in text and "Səfər sorğusu" not in text
