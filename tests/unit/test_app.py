@@ -59,40 +59,82 @@ RESULT = {
 }
 
 
-def test_app_renders_the_request_form() -> None:
-    app = AppTest.from_file(str(APP), default_timeout=60).run()
+MESSAGES = [
+    {"role": "user", "content": "2 günlük Bakı səfəri"},
+    {
+        "role": "assistant",
+        "content": "Plan hazırdır.",
+        "steps": ["node:parse_request", "tool:get_weather"],
+        "status": "done",
+    },
+]
+
+
+def run_app(lang: str = "az", with_plan: bool = True) -> AppTest:
+    app = AppTest.from_file(str(APP), default_timeout=60)
+    app.session_state["ui_lang"] = lang
+    if with_plan:
+        app.session_state["messages"] = MESSAGES
+        app.session_state["result"] = RESULT
+    return app.run()
+
+
+def all_markdown(app: AppTest) -> str:
+    return "".join(m.value for m in app.markdown)
+
+
+def test_empty_chat_shows_welcome_examples_and_the_chat_input() -> None:
+    app = run_app(with_plan=False)
 
     assert not app.exception
     assert app.title[0].value == "🧳 AI Travel Planner"
-    assert app.text_area[0].label == "Səfər sorğusu"
+    assert app.chat_input[0].placeholder == "Səfər sorğunuzu yazın…"
+    assert "Salam!" in all_markdown(app)
+    assert any(b.label.startswith("3 günlük Qəbələ") for b in app.button)
 
 
-def test_app_renders_a_plan_in_azerbaijani_with_readable_steps() -> None:
-    app = AppTest.from_file(str(APP), default_timeout=60)
-    app.session_state["result"] = RESULT
-    app.session_state["steps"] = ["node:parse_request", "tool:get_weather"]
-    app.run()
+def test_chat_shows_messages_steps_and_the_plan_in_azerbaijani() -> None:
+    app = run_app("az")
 
     assert not app.exception
+    assert [m.name for m in app.chat_message] == ["assistant", "user", "assistant"]
     assert [tab.label for tab in app.tabs] == ["1-ci gün"]
     assert "Agentin addımları" in [e.label for e in app.expander]
-    text = "".join(m.value for m in app.markdown)
+    text = all_markdown(app)
+    assert "Plan hazırdır." in text
     assert "otel: Four Seasons → Mirage Inn" in text
     assert "Hava proqnozu alınır (Open-Meteo)" in text
+    assert app.chat_input[0].placeholder.startswith("Sual verin")
 
 
 def test_app_switches_the_whole_interface_to_english() -> None:
+    app = run_app("en")
+
+    assert not app.exception
+    assert [tab.label for tab in app.tabs] == ["Day 1"]
+    assert "Agent steps" in [e.label for e in app.expander]
+    text = all_markdown(app)
+    assert "hotel: Four Seasons → Mirage Inn" in text
+    assert "Getting the weather forecast (Open-Meteo)" in text
+    assert "Agentin" not in text and "Salam!" not in text
+    assert app.chat_input[0].placeholder.startswith("Ask a question")
+
+
+def test_approval_buttons_appear_while_a_day_change_waits() -> None:
     app = AppTest.from_file(str(APP), default_timeout=60)
-    app.session_state["result"] = RESULT
-    app.session_state["steps"] = ["node:parse_request", "tool:get_weather"]
-    app.session_state["ui_lang"] = "en"
+    app.session_state["messages"] = [
+        *MESSAGES,
+        {"role": "user", "content": "ikinci günü dəyiş"},
+        {"role": "assistant", "content": "", "steps": ["node:waiting"], "status": "needs_approval"},
+    ]
+    app.session_state["result"] = {
+        **RESULT,
+        "status": "needs_approval",
+        "answer": "",
+        "pending_approval": {"day_number": 2, "new_day": ["morning: Carpet Museum"]},
+    }
     app.run()
 
     assert not app.exception
-    assert app.text_area[0].label == "Trip request"
-    assert [tab.label for tab in app.tabs] == ["Day 1"]
-    assert "Agent steps" in [e.label for e in app.expander]
-    text = "".join(m.value for m in app.markdown)
-    assert "hotel: Four Seasons → Mirage Inn" in text
-    assert "Getting the weather forecast (Open-Meteo)" in text
-    assert "Agentin" not in text and "Səfər sorğusu" not in text
+    assert {"Təsdiq et", "İmtina"} <= {b.label for b in app.button}
+    assert "səhər: Carpet Museum" in "".join(w.value for w in app.warning)
