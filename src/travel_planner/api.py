@@ -24,7 +24,7 @@ from travel_planner.agent.graph import (
     graph_config,
     sqlite_checkpointer,
 )
-from travel_planner.agent.llm import get_llm
+from travel_planner.agent.llm import MODEL_KEYS, LLMConfigError, get_llm, model_spec
 from travel_planner.agent.prompts import PROMPT_VERSION
 from travel_planner.config import load_settings
 from travel_planner.observability.logger import log_event
@@ -77,6 +77,17 @@ def approve_update(
 ) -> Iterator[dict[str, Any]]:
     """Approve or reject the pending day change; on approval the full cost is recalculated."""
     yield from _run(Command(resume=approved), thread_id, model_key)
+
+
+def model_options() -> dict[str, tuple[str, str] | None]:
+    """``{model key: (provider, model name)}`` from `.env` for the UI; ``None`` = key not set."""
+    options: dict[str, tuple[str, str] | None] = {}
+    for key in MODEL_KEYS:
+        try:
+            options[key] = model_spec(key)
+        except LLMConfigError:
+            options[key] = None
+    return options
 
 
 def final_result(events: Iterator[dict[str, Any]]) -> dict[str, Any]:
