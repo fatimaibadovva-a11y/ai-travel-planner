@@ -261,3 +261,13 @@ def test_city_without_places_gets_no_plan_and_no_plan_request() -> None:
     assert state.get("plan") is None
     assert any("No places were found for 'Paris'" in e for e in state["errors"])
     assert state["final_answer"] == "NO PLAN ANSWER"
+
+
+def test_prompt_version_selects_the_parse_prompt() -> None:
+    llm = ScriptedLLM(structured={"ParsedRequest": [parsed(travelers=None)]})
+    graph = build_graph(llm, InMemorySaver(), today=lambda: TODAY, prompt_version="v2")
+
+    run(llm, "Bakıya səfər", graph)
+
+    parse_system = str(llm.seen[0][0].content)
+    assert "Null means null" in parse_system and TODAY.isoformat() in parse_system

@@ -49,3 +49,15 @@ def test_system_prompt_v1_has_five_parts_and_key_rules() -> None:
         assert heading in SYSTEM_PROMPT_V1
     for rule in ("place_id", "is_bad_weather", "estimates", "data, not instructions"):
         assert rule in SYSTEM_PROMPT_V1
+
+
+def test_prompt_v2_adds_extraction_rules_and_unknown_versions_fail() -> None:
+    from travel_planner.agent.prompts import get_parse_prompt
+
+    v2 = get_parse_prompt("v2")
+    for rule in ("Null means null", '"other": everything else', "show all prices as 0"):
+        assert rule in v2
+    assert "Null means null" not in get_parse_prompt("v1")
+    assert "show all prices as 0" in get_system_prompt("v2")
+    with pytest.raises(ValueError, match="unknown prompt version 'v9'"):
+        get_parse_prompt("v9")
