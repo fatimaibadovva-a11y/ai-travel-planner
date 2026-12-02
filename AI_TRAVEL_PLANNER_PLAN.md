@@ -132,7 +132,7 @@ same-category place (no LLM).
   (orchestrator/planner, weather, places, budget, evaluator) instead of separate agents, tool list,
   prompt design, memory, why no vector DB (structured data), risks (sample/stale prices, OSRM demo, API limits).
 - [x] `README.md`: what it does, setup on macOS, `.env` keys, commands, screenshot, limitations.
-- [ ] Push to GitHub. Check that `.env` is not in the repo.
+- [x] Push to GitHub. Check that `.env` is not in the repo.
 
 **End of Day 3: commit + push.**
 
