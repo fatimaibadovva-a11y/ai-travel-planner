@@ -1,15 +1,136 @@
 # AI Travel Planner
 
-A LangGraph agent that turns a travel request (Azerbaijani or English) into a validated,
-budget-compliant, weather-aware, day-by-day itinerary.
+An AI agent that turns a travel request in **Azerbaijani or English** into a day-by-day plan built from
+real data, and keeps it within the budget.
 
-> Work in progress. See `AI_TRAVEL_PLANNER_PLAN.md` for the build plan and `docs/PROGRESS.md` for status.
+> *"3 günlük Qəbələ səfəri, 2 nəfər, 400 AZN"* · *"2 days in Baku from tomorrow for 2 people, 900 AZN"*
+
+- **Real weather** from Open-Meteo, with source and fetch time; days beyond the 16-day forecast are named.
+- **Places from our database** (54 hotels, restaurants and sights in Baku, Sheki and Gabala; names and
+  coordinates from OpenStreetMap). The plan can only use places the search tool returned.
+- **Distances from OSRM** (road distance); if OSRM is down, a straight-line estimate labelled as approximate.
+- **All maths in Python**: accommodation, meals, activities, transport, total and the budget check.
+- **Budget fixing**: if the plan is over budget, the most expensive items are swapped for cheaper places of
+  the same category, at most 3 rounds. If it still does not fit, the agent explains why and what to change.
+- **Bad weather**: indoor places are preferred on rainy days.
+- **Change one day** ("ikinci günü dəyiş, daha çox qapalı yerlər"): only that day changes, after you
+  approve it, and the full cost is recalculated.
+- **Safe by design**: no booking or payment, prices are always called estimates, and text from the user,
+  tools or the database is treated as data, not instructions.
+
+Built with LangGraph, Pydantic, SQLite and Streamlit. Design: [docs/design.md](docs/design.md).
+
+## Using the app
+
+The app is a **chat** (`streamlit run app.py`, then open http://localhost:8501):
+
+1. **Ask for a trip** in the chat box at the bottom, or click one of the example requests.
+   If something essential is missing (city, start date, days, travelers, budget, currency), the agent asks,
+   and you answer in the chat ("10 dekabrdan"); it keeps what you already said.
+2. **Read the plan** in the latest message: the hotel, one tab per day with the weather card and places,
+   the cost table and chart, the budget check and any budget fixes. Every assistant message has an
+   expandable **agent steps** list (which nodes and tools ran; no hidden reasoning, no secrets).
+3. **Change a day by typing** in the same chat box, for example *"ikinci günü dəyiş, daha çox qapalı yerlər"*
+   or *"change day 1, more museums"*. The proposed new day appears with **Approve / Reject** buttons
+   (Təsdiq et / İmtina); nothing changes until you click one. After approval only that day changes and the
+   full cost is recalculated.
+
+In the sidebar: the **language switch** (Azərbaycan dili / English) for the interface texts (the agent
+always answers in the language of your request), the **model** selector (models from `.env`), and
+**new chat**.
+
+| Empty chat with example requests | A plan with day tabs, weather, costs and budget check | Changing a day: Approve / Reject |
+|---|---|---|
+| ![Empty chat](docs/screenshot_chat_empty.jpg) | ![Plan in the chat](docs/screenshot_chat_plan.jpg) | ![Day change](docs/screenshot_chat_day_change.jpg) |
+
+## Results
+
+22 test cases (11 Azerbaijani, 11 English) across simple, multi-step, tight and impossible budgets, bad
+weather, day changes, missing information, unsupported requests and prompt injection, run on three models:
+
+| Model | Prompt v1 | Prompt v2 (default) |
+|-------|-----------|---------------------|
+| Claude Sonnet 5.5 | 21/22 (the failure was a code bug, since fixed) | 22/22 |
+| GPT-6 Luna (via OpenRouter) | 22/22 | 22/22 |
+| Qwen3 235B (open-weight, via OpenRouter) | 19/22 | 22/22 |
+
+Full metrics (tool selection, parameters, steps, latency, cost, AZ vs EN, every failed case):
+[docs/evaluation_report.md](docs/evaluation_report.md). What failed in v1 and how v2 fixed it:
+[docs/prompt_changelog.md](docs/prompt_changelog.md).
 
 ## Setup (macOS)
 
+Requirements: Python 3.11+ and Git.
+
 ```bash
+git clone https://github.com/fatimaibadovva-a11y/ai-travel-planner.git && cd ai-travel-planner
 python3 -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"
-cp .env.example .env
-pytest -q
+cp .env.example .env          # then fill in the keys below
+python scripts/init_db.py && python scripts/seed_db.py
 ```
+
+### `.env` keys
+
+| Key | Needed for | Example |
+|-----|------------|---------|
+| `ANTHROPIC_API_KEY` | Claude | your key |
+| `OPENROUTER_API_KEY` / `GROQ_API_KEY` / `OPENAI_API_KEY` | the other models (whichever provider you use) | your key |
+| `MODEL_CLAUDE`, `MODEL_SECOND`, `MODEL_OPEN` | which models to run, as `<provider>:<model name>`; provider = `anthropic`, `openai`, `groq` or `openrouter` | `anthropic:claude-sonnet-5-5`, `openrouter:qwen/qwen3-235b-a22b-2507` |
+| `LLM_MAX_TOKENS` | max output tokens per LLM call | `4096` |
+| `DATABASE_PATH`, `CHECKPOINT_DB_PATH` | SQLite files for places and conversation memory | `data/travel_planner.db` |
+| `OPEN_METEO_BASE_URL`, `OSRM_BASE_URL` | weather and routing services | defaults in `.env.example` |
+| `HTTP_TIMEOUT_SECONDS`, `HTTP_MAX_RETRIES` | external calls | `10`, `3` |
+| `AGENT_RECURSION_LIMIT`, `MAX_TOOL_CALLS`, `MAX_TOKENS_PER_TASK`, `MAX_OPTIMIZATION_ROUNDS` | per-task safety limits | `50`, `25`, `60000`, `3` |
+| `TAXI_PRICE_PER_KM`, `MEALS_PER_DAY` | cost rules | `0.8`, `3` |
+| `LOG_DIR` | JSONL tool log (`logs/agent.jsonl`) | `logs` |
+| `LOG_LEVEL` | reserved; not read by the code yet | `INFO` |
+
+These are the same keys as in `.env.example`. Never commit `.env` (it is in `.gitignore`).
+
+## Commands
+
+```bash
+streamlit run app.py                                              # the chat app, http://localhost:8501
+pytest -q                                                         # tests, no network
+pytest -q -m live                                                 # live API smoke tests
+python eval/run_eval.py --model MODEL_CLAUDE --prompt-version v2  # evaluation (22 cases)
+python eval/run_eval.py --model MODEL_OPEN --cases 1-10           # a subset
+python eval/report.py                                             # docs/evaluation_report.md + chart
+```
+
+## Project layout
+
+```
+app.py                      Streamlit chat UI, AZ/EN (calls only travel_planner.api)
+src/travel_planner/
+  api.py                    plan_trip(), update_day(), approve_update()
+  agent/                    LangGraph graph, state, prompts (v1, v2), LLM factory, limits
+  tools/                    get_weather, search_places, distance, estimate_cost, validate_budget,
+                            update_trip_day, registry (MCP-shaped schemas)
+  domain/  db/              Pydantic models; SQLite schema, migrations, repositories, seed loader
+  observability/logger.py   JSONL tool log
+data/seed/                  places.json and reference CSVs
+eval/                       test_cases.yaml, run_eval.py, report.py, results/
+docs/                       design, evaluation report, prompt changelog, progress log
+```
+
+## Limitations
+
+- **Sample data**: 3 cities, 54 places; prices are estimates (not live) and are labelled as such.
+- **One currency**: the budget is checked in AZN; other currencies are not converted.
+- **Public services**: the OSRM demo server has no uptime guarantee (the agent falls back to a labelled
+  estimate); Open-Meteo forecasts cover 16 days.
+- **The fixer is cost-first**: to fit a budget it picks the cheapest cheaper option, so a "luxury" request
+  can end well below the budget.
+- **LLM prose can be imprecise**: numbers come from code, but the explanatory text is written by the model
+  (for example it once wrote "2 nights" for a 2-day trip while the cost table correctly used 1 night).
+- **Cost item descriptions are in English** (for example "3 meals/day × 2 days"): they are
+  written by the cost code, so they stay English in the Azerbaijani interface.
+- **Short-term memory only** (one conversation thread); no user accounts.
+
+## Future work
+
+Real place data and live prices · multi-city trips with intercity routes · replanning when the forecast
+changes · `.ics` calendar export · currency conversion · long-term user preferences · PostgreSQL ·
+production hosting.
