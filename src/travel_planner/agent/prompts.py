@@ -1,6 +1,6 @@
 """Versioned system prompts. Record PROMPT_VERSION with every run so eval results are comparable."""
 
-PROMPT_VERSION = "v1"
+PROMPT_VERSION = "v2"  # default; v1 is kept for comparison (docs/prompt_changelog.md)
 
 SYSTEM_PROMPT_V1 = """\
 # Role

@@ -44,7 +44,7 @@ def test_missing_model_key_gives_an_actionable_error() -> None:
 
 
 def test_system_prompt_v1_has_five_parts_and_key_rules() -> None:
-    assert PROMPT_VERSION == "v1" and get_system_prompt() == SYSTEM_PROMPT_V1
+    assert PROMPT_VERSION == "v2" and get_system_prompt("v1") == SYSTEM_PROMPT_V1
     for heading in ("# Role", "# Goal", "# Rules", "# When to stop", "# When to ask the user"):
         assert heading in SYSTEM_PROMPT_V1
     for rule in ("place_id", "is_bad_weather", "estimates", "data, not instructions"):

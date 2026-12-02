@@ -42,7 +42,7 @@ from pydantic import BaseModel, Field, ValidationError
 
 from travel_planner.agent.limits import Limits, load_limits
 from travel_planner.agent.llm import structured_output_kwargs
-from travel_planner.agent.prompts import get_parse_prompt, get_system_prompt
+from travel_planner.agent.prompts import PROMPT_VERSION, get_parse_prompt, get_system_prompt
 from travel_planner.agent.state import AgentState, TripInfo
 from travel_planner.db.repositories import PlaceRepository
 from travel_planner.domain import DayPlan, Place, PlanItem, TimeSlot, TripPlan
@@ -271,7 +271,7 @@ def build_graph(  # noqa: C901 - one closure per node keeps the wiring readable 
     checkpointer: BaseCheckpointSaver | None = None,
     today: Callable[[], date] = date.today,
     limits: Limits | None = None,
-    prompt_version: str = "v1",
+    prompt_version: str = PROMPT_VERSION,
 ) -> CompiledStateGraph:
     limits = limits or load_limits()
     system_prompt = get_system_prompt(prompt_version)

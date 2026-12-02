@@ -25,6 +25,7 @@ from travel_planner.agent.graph import (
     sqlite_checkpointer,
 )
 from travel_planner.agent.llm import get_llm
+from travel_planner.agent.prompts import PROMPT_VERSION
 from travel_planner.config import load_settings
 from travel_planner.observability.logger import log_event
 from travel_planner.tools._base import current_run_id
@@ -46,7 +47,9 @@ ERROR_TEXT = {
 
 
 @lru_cache(maxsize=8)
-def get_graph(model_key: str = DEFAULT_MODEL_KEY, prompt_version: str = "v1") -> CompiledStateGraph:
+def get_graph(
+    model_key: str = DEFAULT_MODEL_KEY, prompt_version: str = PROMPT_VERSION
+) -> CompiledStateGraph:
     settings = load_settings()
     return build_graph(
         get_llm(model_key),

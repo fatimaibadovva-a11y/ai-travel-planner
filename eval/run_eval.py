@@ -153,6 +153,7 @@ from langgraph.checkpoint.memory import InMemorySaver  # noqa: E402
 from travel_planner import api  # noqa: E402
 from travel_planner.agent.graph import build_graph, graph_config  # noqa: E402
 from travel_planner.agent.llm import get_llm, model_spec  # noqa: E402
+from travel_planner.agent.prompts import PROMPT_VERSION  # noqa: E402
 from travel_planner.config import load_settings  # noqa: E402
 from travel_planner.db.connection import connect  # noqa: E402
 from travel_planner.db.migrate import apply_migrations  # noqa: E402
@@ -599,7 +600,7 @@ def load_prices(path: Path = PRICES_PATH) -> dict[str, dict[str, float]]:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Run the evaluation cases against one model.")
     parser.add_argument("--model", default="MODEL_CLAUDE", help="model key from .env")
-    parser.add_argument("--prompt-version", default="v1")
+    parser.add_argument("--prompt-version", default=PROMPT_VERSION)
     parser.add_argument("--cases", help="e.g. 1-10, 3,5 or case ids (default: all)")
     args = parser.parse_args(argv)
 

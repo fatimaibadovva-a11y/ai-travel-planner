@@ -120,7 +120,7 @@ same-category place (no LLM).
 - [x] Run on 3 models: `MODEL_CLAUDE` (commercial), `MODEL_SECOND`, `MODEL_OPEN` (Qwen or Llama via Groq/OpenRouter).
 
 ### 3.3 Prompt v2
-- [ ] Pick one real failure from the v1 run, fix it in `SYSTEM_PROMPT_V2`, rerun, write `docs/prompt_changelog.md`
+- [x] Pick one real failure from the v1 run, fix it in `SYSTEM_PROMPT_V2`, rerun, write `docs/prompt_changelog.md`
   (what failed, what changed, before/after numbers). This is the presentation's failure case.
 
 ### 3.4 Report and docs
