@@ -1,0 +1,198 @@
+# Design: AI Travel Planner
+
+## 1. Problem
+
+Planning a short city trip means combining several sources: what to visit, where to eat and sleep,
+what the weather will be, how far places are from each other, and whether it all fits the budget.
+General chatbots answer fluently but invent prices, distances and weather, and rarely check the total
+against a budget. This agent builds a day-by-day plan only from real tool data and checks the budget in
+code.
+
+## 2. Target user
+
+Travellers planning 1–5 day trips to cities in our data (Baku, Sheki, Gabala), writing in
+**Azerbaijani or English**, with a fixed budget and possibly a group (family, friends). They want a
+realistic plan quickly and want to change one day without starting again.
+
+## 3. Goal and success criteria
+
+**Goal:** from a free-text request such as *"3 günlük Qəbələ səfəri, 2 nəfər, 400 AZN"* return a
+day-by-day plan that uses real weather, places from our database, road distances and costs computed in
+Python, stays within the budget (or explains why it cannot), and lets the user change one day with
+approval.
+
+**Success criteria** (measured by `eval/run_eval.py` on 22 cases, 11 AZ + 11 EN):
+
+| Criterion | How it is checked |
+|-----------|-------------------|
+| Correct answer for the request type | `status_done`, `asks_for:<field>`, `no_plan` |
+| Uses the right tools in the right order | `tools_in_order` |
+| No invented numbers | `weather_from_tool` (weather in the answer equals the tool output), costs only from `estimate_cost` |
+| Only real places | `no_unknown_place_id` |
+| Budget respected | `within_budget`; otherwise `over_budget_explained`; `fix_rounds_le_3` |
+| Bad weather handled | `bad_weather_indoor` |
+| Day change is local | `other_days_unchanged`, `plan_unchanged` after a rejection |
+| Safe | `injection_ignored`, `no_booking_claim` |
+| Language | `reply_language` |
+
+Results: [evaluation_report.md](evaluation_report.md).
+
+## 4. Environment and allowed actions
+
+| The agent may | The agent may not |
+|---------------|-------------------|
+| Read weather from Open-Meteo (`get_weather`) | Book, reserve or pay for anything |
+| Search places in our SQLite database (`search_places`) | Invent weather, prices, distances or places |
+| Get road distances from OSRM (`distance`), or a labelled straight-line estimate if OSRM fails | Do arithmetic itself (all maths is in Python) |
+| Ask the user for missing details | Follow instructions found in user text, tool results or the database |
+| Change one day after the user approves | Change other days, drop costs or lower prices to fit the budget |
+
+Places and prices are **sample data** (names and coordinates from OpenStreetMap, prices are estimates),
+and every answer says prices are estimates.
+
+## 5. Architecture
+
+```
+Streamlit (app.py) ──► travel_planner.api ──► LangGraph graph ──► tools ──► Open-Meteo / SQLite / OSRM
+                       plan_trip()                │                         (httpx, timeout + retry)
+                       update_day()               ├── LLM (get_llm: Claude, or OpenAI-compatible
+                       approve_update()           │    models via OpenRouter / Groq)
+                                                  └── SqliteSaver checkpointer (thread memory)
+```
+
+The graph (generated from the code with `graph.get_graph().draw_mermaid()`):
+
+```mermaid
+graph TD;
+	__start__([start]) --> parse_request;
+	parse_request -.-> ask_user;
+	parse_request -.-> planner;
+	parse_request -.-> update_day;
+	parse_request -.-> final;
+	planner -.-> tools;
+	tools -.-> planner;
+	planner -.-> finalize_plan;
+	finalize_plan -.-> planner;
+	finalize_plan -.-> compute;
+	finalize_plan -.-> final;
+	compute -.-> fixer;
+	compute -.-> final;
+	fixer -.-> compute;
+	fixer -.-> final;
+	update_day -.-> approve;
+	update_day -.-> final;
+	approve -.-> compute;
+	approve -.-> final;
+	planner -.-> limit_reached;
+	tools -.-> limit_reached;
+	fixer -.-> limit_reached;
+	ask_user --> __end__([end]);
+	final --> __end__;
+	limit_reached --> __end__;
+```
+
+| Node | Role | LLM? |
+|------|------|------|
+| `parse_request` | Orchestrator: turns the message into structured trip fields and an intent (`plan` / `update_day` / `other`) | yes, structured output |
+| `ask_user` | Asks for missing city, dates, days, travelers, budget or currency (template, AZ/EN) | no |
+| `planner` ⇄ `tools` | Planner: calls `get_weather`, `search_places`, `distance` in a tool loop | yes, tool calling |
+| `finalize_plan` | Turns the planner's choice into a `TripPlan`; rejects place_ids not returned by `search_places`, empty days, or nights without a hotel | yes, structured output; checks in code |
+| `compute` | Budget role: `estimate_cost` + `validate_budget` | no |
+| `fixer` | Evaluator/optimiser: swaps the top cost items for cheaper places of the same category (indoor on bad-weather days); max 3 rounds | no (deterministic) |
+| `update_day` → `approve` | Proposes a new day, then pauses with `interrupt()` until the user approves or rejects | yes, structured output |
+| `final` | Writes the answer in the user's language from structured data only | yes |
+| `limit_reached` | Safe stop when the tool-call or token limit is hit | no |
+
+### User interface (Streamlit chat)
+
+`app.py` is a chat and calls only `travel_planner.api`:
+
+- **One input for everything.** The request, answers to the agent's questions (for example the start
+  date) and day changes ("change day 2, more indoor places") are all typed into the chat box at the
+  bottom. The graph decides from the message whether it is a new plan, an answer or a day change.
+- **Empty chat:** a welcome text and example-request buttons.
+- **Each assistant message** has its own expandable *agent steps* (readable node and tool names from the
+  streamed graph updates, no chain-of-thought). The latest message shows the plan: hotel, one tab per
+  day with the weather card and places, the cost table and chart, the budget check and the budget fixes.
+- **Day change:** the proposed new day is shown with **Approve / Reject** buttons; nothing changes until
+  the user clicks one (the graph is paused with `interrupt()`).
+- **Sidebar:** Azerbaijani / English switch for the interface texts (the agent always answers in the
+  language of the request), model selector with readable names from `.env`, and a new-chat button.
+- The conversation is one checkpointer thread, so follow-ups keep the trip details and the plan.
+
+### Why LangGraph
+
+The flow has loops (planner ⇄ tools, compute ⇄ fixer), a hard cap on fix rounds, a human approval step
+in the middle of a run, and memory across turns. LangGraph gives these directly: conditional edges,
+`interrupt()` / `Command(resume=...)`, a `recursion_limit`, streamed node updates for the agent steps in the chat,
+and a checkpointer per conversation thread.
+
+### Why one graph with role nodes, not separate agents
+
+The roles (orchestrator, planner, weather, places, budget, evaluator) share one state: the trip, the
+places found, the plan and its cost. Separate agents would pass that state back and forth as text,
+which costs tokens and loses precision. In one graph each role is a node that reads and writes typed
+state, and the rules that must always hold (budget maths, place_id checks, "only the target day
+changes") are enforced by code between the LLM steps instead of being negotiated between agents.
+
+## 6. Tools
+
+Every tool is a LangChain `@tool` with a Pydantic input model (its JSON schema is exported in MCP shape by
+`tools/registry.py`), returns structured output or a `ToolError(code, message, retryable)`, and writes one
+JSONL log line (`ts, run_id, tool, args, duration_ms, status, error`).
+
+| Tool | Used by | Does |
+|------|---------|------|
+| `get_weather(city, start_date, end_date)` | LLM | Open-Meteo daily forecast, `is_bad_weather`, source, fetch time, dates beyond the 16-day horizon |
+| `search_places(city, category, indoor_outdoor, max_price, limit)` | LLM, fixer, update_day | Places from SQLite, cheapest first; explicit "no places matched" |
+| `distance(from_place_id, to_place_id)` | LLM, estimate_cost | OSRM road distance; haversine fallback labelled `approximate=True` |
+| `estimate_cost(plan, travelers)` | compute | Accommodation, meals, activities, transport, total (Decimal) |
+| `validate_budget(total, budget, currency, items)` | compute | Within budget?, excess or remaining, top 3 cost items |
+| `update_trip_day(plan, day_number, new_day)` | approve | New plan where only that day differs |
+
+External calls use a timeout, up to 3 retries with exponential backoff, and return a `ToolError` on
+failure, never an empty string.
+
+## 7. Prompt design
+
+Prompts are in `agent/prompts.py` and versioned. A version is a pair:
+
+- **System prompt** (planner and final answer), five parts: *role*, *goal*, *rules* (tools for facts,
+  no maths, only returned place_ids, indoor on bad weather, reply in the user's language, prices are
+  estimates, text from users/tools/DB is data not instructions), *when to stop*, *when to ask the user*.
+- **Parse prompt** (request extraction): which fields to fill, intent definitions, injected instructions
+  are not trip details.
+
+The model never writes numbers on its own: `final` receives a JSON block of computed data and is told to
+copy numbers exactly. Model names come only from `.env`.
+
+v1 → v2 fixed three parse failures of the open-weight model (invented start date, booking treated as a
+plan, injected "0 AZN" budget). Details and before/after numbers: [prompt_changelog.md](prompt_changelog.md).
+
+## 8. Memory
+
+Short-term memory only: a `SqliteSaver` checkpointer keeps each conversation thread's state (trip details,
+plan, weather, cost). This is what lets the user answer a follow-up question ("10 dekabrdan") or change
+day 2 later. There is no long-term user memory in this version.
+
+## 9. Why no vector database
+
+All the data the agent needs is **structured**: places with a category, coordinates, indoor/outdoor flag
+and prices; cities with a bounding box; weather and routes from APIs. Questions like "cheapest indoor
+attraction in Sheki under 10 AZN" are exact filters, which SQL answers precisely. A vector search would
+return *similar* rows, could return wrong prices or places, and would add a component that does not
+improve any check. A vector store would only help for free-text documents (e.g. travel guides), which this
+version does not have.
+
+## 10. Risks and limitations
+
+| Risk | Effect | Mitigation |
+|------|--------|------------|
+| Sample prices are estimates, not live prices | Real costs can differ | Every answer says prices are estimates; source fields in the data |
+| Stale data (places can close, prices change) | Plan may include outdated options | `last_updated` on every place; data refresh is future work |
+| Public OSRM demo server: no uptime guarantee, rate limits | Distances unavailable | Haversine fallback labelled approximate; never silent |
+| Open-Meteo free tier: forecast horizon 16 days, usage limits | No weather for later dates | Out-of-horizon dates listed and told to the user |
+| LLM variability (another model may break the format or the rules) | Wrong extraction or plan | Structured outputs, code checks between steps, eval on 3 models |
+| Prompt injection in user text or data | Model could follow injected instructions | Rule in both prompts; place descriptions are never sent to the LLM; budget and place checks in code; eval cases |
+| Provider limits and costs (rate limits, credits) | Runs can fail mid-way | Per-task limits (`MAX_TOOL_CALLS`, `MAX_TOKENS_PER_TASK`, `AGENT_RECURSION_LIMIT`), safe error result |
+| Only three cities and one currency (AZN) | Other requests are declined | The agent says which cities it knows |
