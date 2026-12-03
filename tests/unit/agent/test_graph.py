@@ -406,3 +406,34 @@ def test_good_weather_keeps_outdoor_attractions() -> None:
 
     assert 17 in plan_ids(state) and state["weather_log"] == []
     assert "weather_log" not in str(llm.seen[-1][-1].content)  # nothing to mention
+
+
+def change_day_2(*choices: list[dict[str, Any]]) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Plan GOOD_PLAN, then ask for a new day 2; the model answers ``choices`` in order."""
+    llm = planning_llm()
+    graph = build_graph(llm, InMemorySaver(), today=lambda: TODAY)
+    before = run(llm, "2 günlük Bakı səfəri", graph)
+    llm.structured["ParsedRequest"] = [parsed(intent="update_day", update_day_number=2)]
+    llm.structured["DayChoice"] = [{"items": choice} for choice in choices]
+    llm.chat.append(AIMessage("ANSWER"))
+    return before, run(llm, "ikinci günü dəyiş", graph)
+
+
+SAME_DAY = items((12, "afternoon"), (8, "evening"))  # day 2 of GOOD_PLAN
+
+
+@pytest.mark.parametrize("rejected", [SAME_DAY, items((11, "morning"), (5, "evening"))])
+def test_same_day_or_place_of_another_day_is_rejected_and_chosen_again(
+    rejected: list[dict[str, Any]],
+) -> None:
+    _, state = change_day_2(rejected, items((13, "morning"), (5, "evening")))
+
+    new_day = state["__interrupt__"][0].value["new_day"]
+    assert any("Azərbaycan Xalçası Muzeyi" in line for line in new_day)
+
+
+def test_day_change_that_stays_the_same_twice_is_explained_and_changes_nothing() -> None:
+    before, state = change_day_2(SAME_DAY, SAME_DAY)
+
+    assert "__interrupt__" not in state and state["plan"] == before["plan"]
+    assert "same places as the current day" in state["errors"][0]
