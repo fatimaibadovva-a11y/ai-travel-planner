@@ -1,6 +1,7 @@
 import json
 import shutil
 import sqlite3
+from collections import Counter
 from pathlib import Path
 
 import pytest
@@ -11,17 +12,30 @@ from travel_planner.db.seed import SeedError, seed_database
 SEED_DIR = Path(__file__).parents[2] / "data" / "seed"
 
 
-def test_seed_loads_54_places_inside_their_city_bbox(db: sqlite3.Connection) -> None:
+PLACES = json.loads((SEED_DIR / "places.json").read_text(encoding="utf-8"))
+MINIMUM = {"hotel": 2, "restaurant": 3, "attraction": 4}
+
+
+def test_every_city_has_enough_places_inside_its_bbox(db: sqlite3.Connection) -> None:
     report = seed_database(db, SEED_DIR)
 
-    assert report.inserted["places"] == 54
+    assert report.inserted["places"] == len(PLACES)
     ids = [row[0] for row in db.execute("SELECT place_id FROM places")]
-    places = PlaceRepository(db).get_many(ids).values()
+    places = list(PlaceRepository(db).get_many(ids).values())
     cities = {c.city_id: c for c in CityRepository(db).list_all()}
     outside = [p.name for p in places if not cities[p.city_id].bbox.contains(p.location)]
     assert outside == []
-    names = {p.name for p in places}
-    assert "Qəbələ Vadisi Restoran" in names  # Azerbaijani letters survive the round trip
+    counts = Counter((p.city_id, p.category) for p in places)
+    for city_id in {p.city_id for p in places}:
+        for category, minimum in MINIMUM.items():
+            assert counts[city_id, category] >= minimum, (cities[city_id].name, category)
+    osm_objects = [(p.osm_type, p.osm_id) for p in places if p.osm_id is not None]
+    assert len(osm_objects) == len(set(osm_objects))
+    # The three demo cities keep their 54 places, with the same place_ids 1-54.
+    assert [p.city_id for p in sorted(places, key=lambda p: p.place_id)][:54] == (
+        [1] * 18 + [2] * 18 + [3] * 18
+    )
+    assert "Qəbələ Vadisi Restoran" in {p.name for p in places}  # Azerbaijani letters survive
     assert all(p.name_az for p in places)  # every place has an Azerbaijani name
     by_name = {p.name: p.name_az for p in places}
     assert by_name["Palace of the Shirvanshahs"] == "Şirvanşahlar Sarayı"  # overridden
@@ -33,9 +47,9 @@ def test_seeding_again_skips_duplicates(db: sqlite3.Connection) -> None:
     seed_database(db, SEED_DIR)
     report = seed_database(db, SEED_DIR)
 
-    assert report.inserted["places"] == 0
-    assert len(report.skipped_duplicates) == 54
-    assert db.execute("SELECT count(*) FROM places").fetchone()[0] == 54
+    assert set(report.inserted.values()) == {0}
+    assert len(report.skipped_duplicates) == len(PLACES)
+    assert db.execute("SELECT count(*) FROM places").fetchone()[0] == len(PLACES)
 
 
 def test_invalid_place_is_reported_and_nothing_is_written(
@@ -63,3 +77,25 @@ def test_override_for_unknown_place_is_reported_and_nothing_is_written(
     with pytest.raises(SeedError, match="No Such Place"):
         seed_database(db, seed_dir)
     assert db.execute("SELECT count(*) FROM places").fetchone()[0] == 0
+
+
+@pytest.mark.parametrize(
+    ("typed", "name"),
+    [
+        ("Gəncə", "Ganja"),
+        ("Ganja", "Ganja"),
+        ("Şamaxı", "Shamakhi"),
+        ("ŞAMAXI", "Shamakhi"),  # capital I folds to i
+        ("Shamakhi", "Shamakhi"),
+        ("Quba", "Quba"),
+        ("Guba", "Quba"),
+        ("Lənkəran", "Lankaran"),
+        ("Lankaran", "Lankaran"),
+    ],
+)
+def test_added_cities_are_found_by_their_az_and_en_names(
+    db: sqlite3.Connection, typed: str, name: str
+) -> None:
+    seed_database(db, SEED_DIR)
+
+    assert [c.name for c in CityRepository(db).find_by_name(typed)] == [name]

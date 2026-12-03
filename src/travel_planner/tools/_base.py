@@ -62,11 +62,16 @@ def open_db() -> Iterator[sqlite3.Connection]:
         conn.close()
 
 
+def known_cities(conn: sqlite3.Connection, language: str) -> str:
+    """The cities we can plan a trip for, e.g. "Bakı, Gəncə, Şəki"."""
+    names = [city.display_name(language) for city in CityRepository(conn).list_with_places()]
+    return ", ".join(names) or "none"
+
+
 def resolve_city(conn: sqlite3.Connection, name: str) -> City:
     """Find a city by any known spelling, or fail with a message listing the known cities."""
-    repo = CityRepository(conn)
-    matches = repo.find_by_name(name)
+    matches = CityRepository(conn).find_by_name(name)
     if not matches:
-        known = ", ".join(city.name for city in repo.list_all()) or "none"
+        known = known_cities(conn, current_language.get())
         raise ToolCallError(ErrorCode.NOT_FOUND, f"City '{name}' not found. Known cities: {known}.")
     return matches[0]

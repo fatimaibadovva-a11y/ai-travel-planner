@@ -40,5 +40,11 @@
     "name": "Qafqaz Tufandag Mountain Resort Hotel",
     "name_az": "Qafqaz Tufandağ Mountain Resort Hotel",
     "reason": "OSM name is the ski area, not the hotel ('Tufan Dağ Xizək - Durca')"
+  },
+  {
+    "city_id": 5,
+    "name": "Heydər Əliyev Parkı",
+    "name_az": "Heydər Əliyev Parkı",
+    "reason": "typo in OSM name:az ('Heydər Əliev Park-kompleksi')"
   }
 ]

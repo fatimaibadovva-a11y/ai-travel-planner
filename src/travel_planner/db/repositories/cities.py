@@ -7,7 +7,7 @@ from travel_planner.db.repositories._convert import date_to_text, text_to_date
 from travel_planner.domain import BoundingBox, City, GeoPoint, normalize_name
 
 _CITY_COLUMNS = """
-    c.city_id, c.country_code, c.name, c.lat, c.lon, c.timezone,
+    c.city_id, c.country_code, c.name, c.name_az, c.lat, c.lon, c.timezone,
     c.bbox_min_lat, c.bbox_max_lat, c.bbox_min_lon, c.bbox_max_lon,
     c.source, c.last_updated
 """
@@ -24,15 +24,16 @@ class CityRepository:
         """
         self._conn.execute(
             """
-            INSERT INTO cities (city_id, country_code, name, lat, lon, timezone,
+            INSERT INTO cities (city_id, country_code, name, name_az, lat, lon, timezone,
                                 bbox_min_lat, bbox_max_lat, bbox_min_lon, bbox_max_lon,
                                 source, last_updated)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 city.city_id,
                 city.country_code,
                 city.name,
+                city.name_az,
                 city.location.lat,
                 city.location.lon,
                 city.timezone,
@@ -83,12 +84,24 @@ class CityRepository:
         ).fetchall()
         return [_row_to_city(row) for row in rows]
 
+    def list_with_places(self) -> list[City]:
+        """Cities that have at least one place, so a trip can be planned there."""
+        rows = self._conn.execute(
+            f"""
+            SELECT {_CITY_COLUMNS} FROM cities c
+            WHERE EXISTS (SELECT 1 FROM places p WHERE p.city_id = c.city_id)
+            ORDER BY c.name
+            """  # noqa: S608 constant columns
+        ).fetchall()
+        return [_row_to_city(row) for row in rows]
+
 
 def _row_to_city(row: sqlite3.Row) -> City:
     return City(
         city_id=row["city_id"],
         country_code=row["country_code"],
         name=row["name"],
+        name_az=row["name_az"],
         location=GeoPoint(lat=row["lat"], lon=row["lon"]),
         timezone=row["timezone"],
         bbox=BoundingBox(

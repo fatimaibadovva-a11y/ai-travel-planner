@@ -173,6 +173,7 @@ def _city_from_row(row: dict[str, str]) -> City:
         city_id=int(row["city_id"]),
         country_code=row["country_code"],
         name=row["name"],
+        name_az=row["name_az"] or None,
         location=GeoPoint(lat=float(row["lat"]), lon=float(row["lon"])),
         timezone=row["timezone"],
         bbox=BoundingBox(

@@ -51,11 +51,18 @@ class City(DomainModel):
     name: NonEmptyStr
     """Canonical English name, e.g. ``Sheki``. Other spellings are stored as aliases."""
 
+    name_az: NonEmptyStr | None = None
+    """Azerbaijani name, e.g. ``Şəki``; ``None`` means use ``name``."""
+
     location: GeoPoint
     timezone: Timezone
     bbox: BoundingBox
     source: NonEmptyStr
     last_updated: date
+
+    def display_name(self, language: str) -> str:
+        """The name to show for a request in ``language`` ("az" or "en")."""
+        return self.name_az if language == "az" and self.name_az else self.name
 
     @model_validator(mode="after")
     def _check_location_in_bbox(self) -> "City":
