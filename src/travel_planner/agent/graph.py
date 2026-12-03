@@ -234,6 +234,15 @@ def _tool_results(messages: list[AnyMessage], name: str) -> list[dict[str, Any]]
     return results
 
 
+def weather_unavailable_note(results: list[dict[str, Any]]) -> str:
+    """Why the plan has no forecast; ``results`` are the planner's failed get_weather calls."""
+    reason = results[-1].get("message", "unknown error") if results else "no forecast was returned"
+    return (
+        f"Weather forecast is unavailable (Open-Meteo: {reason}); "
+        "the plan does not take weather into account."
+    )
+
+
 def _is_tool_error(result: dict[str, Any]) -> bool:
     return "code" in result and "retryable" in result
 
@@ -646,6 +655,10 @@ def build_graph(  # noqa: C901 - one closure per node keeps the wiring readable 
                 ]
             return update
         update["plan"] = plan.model_dump(mode="json")
+        if weather is None:
+            # Only for an accepted plan: errors without a plan would skip the replanning attempt.
+            note = weather_unavailable_note(_tool_results(messages, "get_weather"))
+            update["errors"] = [*state.get("errors", []), note]
         return update
 
     def improve_plan(state: AgentState) -> dict[str, Any]:
@@ -927,6 +940,12 @@ def build_graph(  # noqa: C901 - one closure per node keeps the wiring readable 
                 "all known_cities. Never invent cities. If they ask for something you cannot do, "
                 "say so and explain what you can do instead. "
             )
+        errors_note = (
+            f"Tell the user in {LANGUAGE_NAMES[language]} about every problem in errors, "
+            "for example that the weather forecast is unavailable. "
+            if data["errors"]
+            else ""
+        )
         weather_note = (
             "Mention the places in weather_log: they were swapped because of bad weather. "
             if data.get("weather_log")
@@ -943,6 +962,7 @@ def build_graph(  # noqa: C901 - one closure per node keeps the wiring readable 
                 "Copy times, names and prices exactly and never add descriptions of places. "
                 "Give the hotel with its price, the trip total and the budget result, "
                 "and repeat schedule_warnings if there are any. "
+                + errors_note
                 + weather_note
                 + "Say that prices are sample estimates. If the budget is exceeded, "
                 "explain why and suggest a bigger budget, fewer days or cheaper options. "
