@@ -14,7 +14,8 @@ Any node that hits the tool-call or token limit goes to limit_reached → END.
 
 import json
 import sqlite3
-from collections.abc import Callable
+from collections import Counter
+from collections.abc import Callable, Mapping
 from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -241,6 +242,23 @@ def _to_trip_plan(output: PlannerOutput | DayChoice, trip: TripInfo) -> TripPlan
     )
 
 
+def duplicate_places(plan: TripPlan, allowed: Mapping[int, Place]) -> list[Place]:
+    """Places that must not repeat: any attraction, and a restaurant while another one is unused."""
+    counts = Counter(i.place_id for day in plan.days for i in day.items)
+    spare_restaurant = any(
+        p.category == "restaurant" and p.place_id not in counts for p in allowed.values()
+    )
+    return [
+        allowed[place_id]
+        for place_id, count in counts.items()
+        if count > 1
+        and (
+            allowed[place_id].category == "attraction"
+            or (allowed[place_id].category == "restaurant" and spare_restaurant)
+        )
+    ]
+
+
 def _swap_place(plan: TripPlan, old_id: int, new_id: int) -> TripPlan:
     days = tuple(
         day.model_copy(
@@ -435,7 +453,8 @@ def build_graph(  # noqa: C901 - one closure per node keeps the wiring readable 
         request = HumanMessage(
             f"Return the final plan as structured data for exactly {trip.days} days "
             f"(day_number 1..{trip.days}) with one hotel_place_id. Use only these place_ids "
-            f"returned by search_places: {allowed}."
+            f"returned by search_places: {allowed}. Use each attraction only once in the whole "
+            "trip; if there are not enough, plan fewer attractions per day."
         )
         try:
             output, tokens = structured(PlannerOutput, [*without_thinking(messages), request])
@@ -451,6 +470,15 @@ def build_graph(  # noqa: C901 - one closure per node keeps the wiring readable 
                 raise ValueError(f"days {empty_days} have no places")
             if plan.nights > 0 and plan.hotel_place_id is None:
                 raise ValueError(f"the plan has {plan.nights} nights but no hotel_place_id")
+            if duplicates := duplicate_places(plan, _load_places(set(allowed))):
+                language = state.get("language") or "en"
+                names = ", ".join(
+                    f"{p.display_name(language)} (place_id {p.place_id})" for p in duplicates
+                )
+                raise ValueError(
+                    f"these places appear more than once: {names}; use each place only once "
+                    "and replace the repeats with other places, or leave them out"
+                )
         except ValueError as exc:
             if attempts >= MAX_PLAN_ATTEMPTS:
                 update["errors"] = [

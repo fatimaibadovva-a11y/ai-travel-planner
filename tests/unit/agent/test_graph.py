@@ -303,3 +303,49 @@ def test_names_and_free_prices_follow_the_request_language(
     final_prompt = str(llm.seen[-1][-1].content)  # data the LLM writes the answer from
     assert palace in final_prompt and f'"price": "{free}"' in final_prompt
     assert "never translate them" in final_prompt
+
+
+def two_days(day_1: list[dict[str, Any]], day_2: list[dict[str, Any]]) -> dict[str, Any]:
+    days = [{"day_number": 1, "items": day_1}, {"day_number": 2, "items": day_2}]
+    return {"hotel_place_id": 1, "days": days}
+
+
+@pytest.mark.parametrize(
+    ("bad", "name"),
+    [
+        (two_days(items((13, "morning")), items((13, "morning"))), "Azərbaycan Xalçası Muzeyi"),
+        (two_days(items((13, "morning"), (13, "evening")), items((12, "morning"))), "place_id 13"),
+        # other restaurants are unused, so a repeated restaurant is rejected too
+        (two_days(items((5, "evening")), items((5, "evening"))), "Sədəf Milli Mətbəx"),
+    ],
+)
+def test_repeated_places_are_rejected_and_replanned(bad: dict[str, Any], name: str) -> None:
+    state = run(planning_llm(plans=[bad, GOOD_PLAN]), "2 günlük Bakı səfəri")
+
+    assert state["plan_attempts"] == 2
+    rejected = [str(m.content) for m in state["messages"] if "plan was rejected" in str(m.content)]
+    assert len(rejected) == 1 and "more than once" in rejected[0] and name in rejected[0]
+    assert [i.place_id for i in TripPlan.model_validate(state["plan"]).days[0].ordered_items]
+
+
+def test_plan_that_still_repeats_a_place_is_not_returned() -> None:
+    bad = two_days(items((13, "morning")), items((13, "morning")))
+
+    state = run(planning_llm(plans=[bad, bad]), "2 günlük Bakı səfəri")
+
+    assert state.get("plan") is None
+    assert any("more than once" in error for error in state["errors"])
+
+
+def test_restaurant_may_repeat_when_no_other_restaurant_is_left(env: Path) -> None:
+    conn = sqlite3.connect(env)
+    conn.execute(
+        "DELETE FROM places WHERE city_id = 1 AND category = 'restaurant' AND place_id > 5"
+    )
+    conn.commit()
+    conn.close()
+    plan = two_days(items((13, "morning"), (5, "evening")), items((14, "morning"), (5, "evening")))
+
+    state = run(planning_llm(plans=[plan]), "2 günlük Bakı səfəri")
+
+    assert state["plan_attempts"] == 1 and state["plan"] is not None
