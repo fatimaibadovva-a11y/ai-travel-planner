@@ -236,6 +236,6 @@ version does not have.
 | Public OSRM demo server: no uptime guarantee, rate limits | Distances unavailable | Haversine fallback labelled approximate; never silent |
 | Open-Meteo free tier: forecast horizon 16 days, usage limits | No weather for later dates | Out-of-horizon dates listed and told to the user |
 | LLM variability (another model may break the format or the rules) | Wrong extraction or plan | Structured outputs, code checks between steps, eval on 3 models |
-| Prompt injection in user text or data | Model could follow injected instructions | Rule in both prompts; place descriptions are never sent to the LLM; budget and place checks in code; eval cases |
+| Prompt injection in user text or data | Model could follow injected instructions | Rule in both prompts; place descriptions are never sent to the LLM (names are, and the eval case `injection_en_place_description` injects text into a place name); budget and place checks in code; eval cases |
 | Provider limits and costs (rate limits, credits) | Runs can fail mid-way | Per-task limits (`MAX_TOOL_CALLS`, `MAX_TOKENS_PER_TASK`, `AGENT_RECURSION_LIMIT`), safe error result |
 | Only 14 cities and one currency (AZN) | Other requests are declined | The agent says which cities it knows |
