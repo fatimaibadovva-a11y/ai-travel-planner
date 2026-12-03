@@ -51,6 +51,7 @@ from pydantic import (
     field_validator,
 )
 
+from travel_planner.agent.fixing import MAX_SWAPS_PER_ROUND, apply_swap, ranked_swaps
 from travel_planner.agent.limits import Limits, load_limits
 from travel_planner.agent.llm import structured_output_kwargs
 from travel_planner.agent.prompts import (
@@ -88,7 +89,14 @@ from travel_planner.config import load_settings
 from travel_planner.db.repositories import CityRepository, CountryRepository, PlaceRepository
 from travel_planner.domain import City, DayPlan, Place, PlanItem, TimeSlot, TripPlan
 from travel_planner.tools._base import current_language, known_cities, open_db
-from travel_planner.tools.cost import CostEstimate, estimate_cost, hotel_rooms, validate_budget
+from travel_planner.tools.cost import (
+    CostEstimate,
+    estimate_cost,
+    hotel_rooms,
+    leg_distances,
+    transport_rules,
+    validate_budget,
+)
 from travel_planner.tools.places import search_places
 from travel_planner.tools.plan_update import UpdateTripDayInput, replace_day
 from travel_planner.tools.registry import LLM_TOOLS, QUESTION_TOOLS
@@ -929,7 +937,7 @@ def build_graph(  # noqa: C901 - one closure per node keeps the wiring readable 
         return {"cost": cost, "budget_check": check}
 
     def fixer(state: AgentState) -> dict[str, Any]:
-        """One fix round: cheaper transport first, then a cheaper place for each top cost item."""
+        """One fix round: cheaper transport, then the swaps that save most (agent/fixing.py)."""
         language = _use_request_language(state)
         trip, plan = _trip(state), _plan(state)
         places = _load_places(plan.place_ids())
@@ -961,64 +969,45 @@ def build_graph(  # noqa: C901 - one closure per node keeps the wiring readable 
                 changes.append(f"{day_name(old_day.day_number, language)}: {ORDER_TEXT[language]}")
         plan = reordered
 
-        def cheaper(category: str, current: Place, indoor: bool) -> dict[str, Any] | None:
-            nonlocal calls
+        found: set[int] = set()
+        for category in ("hotel", "restaurant", "attraction"):
+            result = search_places.invoke({"city": trip.city, "category": category, "limit": 50})
+            found |= {p["place_id"] for p in result.get("places", [])}
             calls += 1
-            result = search_places.invoke(
-                {
-                    "city": trip.city,
-                    "category": category,
-                    "indoor_outdoor": "indoor" if indoor else "any",
-                    "max_price": float(current.estimated_price_max),
-                    "limit": 50,
-                }
-            )
-            used = plan.place_ids()
-            for candidate in result.get("places", []):  # cheapest first
-                if (
-                    candidate["place_id"] not in used
-                    and Decimal(candidate["price_max"]) < current.estimated_price_max
-                ):
-                    allowed.add(candidate["place_id"])
-                    return candidate
-            return None
+        candidates = _load_places(found)
 
-        for item in state["budget_check"]["top_cost_items"]:  # type: ignore[index]
-            category = item["category"]
-            if category == "accommodation" and plan.hotel_place_id:
-                current = places[plan.hotel_place_id]
-                if alt := cheaper("hotel", current, indoor=False):
-                    plan = plan.model_copy(update={"hotel_place_id": alt["place_id"]})
-                    changes.append(f"hotel: {current.display_name(language)} → {alt['name']}")
-            elif category == "activities" and item.get("place_id") in places:
-                current = places[item["place_id"]]
-                days = {
-                    d.day_number
-                    for d in plan.days
-                    for i in d.items
-                    if i.place_id == current.place_id
-                }
-                if alt := cheaper("attraction", current, indoor=bool(days & bad_days)):
-                    plan = _swap_place(plan, current.place_id, alt["place_id"])
-                    changes.append(f"attraction: {current.display_name(language)} → {alt['name']}")
-            elif category == "meals":
-                restaurants = sorted(
-                    (
-                        places[i.place_id]
-                        for d in plan.days
-                        for i in d.items
-                        if places[i.place_id].category == "restaurant"
-                    ),
-                    key=lambda p: p.estimated_price_max,
-                    reverse=True,
-                )
-                for current in restaurants:
-                    if alt := cheaper("restaurant", current, indoor=False):
-                        plan = _swap_place(plan, current.place_id, alt["place_id"])
-                        changes.append(
-                            f"restaurant: {current.display_name(language)} → {alt['name']}"
-                        )
-                        break
+        def total_of(candidate: TripPlan) -> Decimal | None:
+            cost = cost_of(state, candidate, use_public)
+            return None if _is_tool_error(cost) else Decimal(cost["total"])
+
+        total = total_of(plan)
+        settings = load_settings()
+        rejected: set[tuple[int | None, int, int]] = set()
+        swaps_done = 0
+        while total is not None and trip.budget is not None and total > trip.budget:
+            options = ranked_swaps(
+                plan,
+                _load_places(plan.place_ids()),
+                candidates.values(),
+                trip.travelers or 1,
+                transport_rules(settings),
+                settings.meals_per_day,
+                bad_days,
+                {pair: float(leg.km) for pair, leg in leg_distances(plan).items()},  # cached
+            )
+            key = lambda swap: (swap.day_number, swap.old.place_id, swap.new.place_id)  # noqa: E731
+            swap = next((option for option in options if key(option) not in rejected), None)
+            if swap is None or swaps_done == MAX_SWAPS_PER_ROUND:
+                break
+            changed = apply_swap(plan, swap)
+            new_total = total_of(changed)
+            if new_total is None or new_total >= total:
+                rejected.add(key(swap))  # the estimate was wrong: the real cost does not go down
+                continue
+            plan, total, swaps_done = changed, new_total, swaps_done + 1
+            allowed.add(swap.new.place_id)
+            old_name, new_name = (p.display_name(language) for p in (swap.old, swap.new))
+            changes.append(f"{swap.category}: {old_name} → {new_name}")
         if plan != reordered:  # the new places may need another order
             plan = reorder(plan)
         return {

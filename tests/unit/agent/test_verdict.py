@@ -1,5 +1,6 @@
 """The budget verdict comes from code: pure functions, the guard, and the graph paths."""
 
+import sqlite3
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -116,18 +117,24 @@ def test_impossible_budget_is_over_budget_with_the_fixed_sentence(
     assert result["status"] == "over_budget" and 1 <= verdict["rounds"] <= 3
     assert Decimal(verdict["excess"]) == total - 100
     assert result["answer"].startswith(
-        f"Büdcəyə uyğun plan tapılmadı. Ən ucuz variant {total} AZN edir, "
+        f"Büdcəyə uyğun plan tapılmadı. Tapılan ən ucuz variant {total} AZN edir, "
         f"büdcəniz 100.00 AZN-dir: {total - 100} AZN artıq."
     )
     assert "Dəyişdirilənlər: " in result["answer"]
     assert result["answer"].count("\n- ") >= 2  # suggestions
-    assert f"ən azı {total} AZN" in result["answer"]
+    assert f"büdcəni {total} AZN" in result["answer"]
 
 
 def test_exhausted_fixer_says_that_nothing_cheaper_was_found(
     monkeypatch: pytest.MonkeyPatch,
+    env: Path,  # noqa: F811
 ) -> None:
-    result, _ = ask(monkeypatch, planning_llm(budget=50, plans=[CHEAPEST]))
+    with sqlite3.connect(env) as conn:  # only the cheapest restaurant is left, so it may repeat
+        conn.execute("DELETE FROM places WHERE place_id BETWEEN 5 AND 9")
+    plan = two_days(
+        items((17, "morning"), (10, "evening")), items((18, "morning"), (10, "evening"))
+    )
+    result, _ = ask(monkeypatch, planning_llm(budget=50, plans=[{**plan, "hotel_place_id": 4}]))
 
     assert result["status"] == "over_budget"
     assert result["budget_verdict"]["fix_exhausted"] is True

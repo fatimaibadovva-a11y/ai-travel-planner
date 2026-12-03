@@ -8,14 +8,14 @@ from travel_planner.agent.state import AgentState, TripInfo
 
 BUDGET_TEXT = {
     "az": {
-        "over": "Büdcəyə uyğun plan tapılmadı. Ən ucuz variant {total} {currency} edir, büdcəniz "
-        "{budget} {currency}-dir: {excess} {currency} artıq.",
+        "over": "Büdcəyə uyğun plan tapılmadı. Tapılan ən ucuz variant {total} {currency} edir, "
+        "büdcəniz {budget} {currency}-dir: {excess} {currency} artıq.",
         "unchecked": "Büdcə yoxlanıla bilmədi: {reason}.",
         "rounds": "Büdcə düzəlişi: {n} raund. Dəyişdirilənlər: {changes}.",
         "no_alternative": "Büdcə düzəlişi: {n} raund. Daha ucuz alternativ tapılmadı.",
         "day_change": "Gün dəyişikliyindən sonra digər günlər avtomatik ucuzlaşdırılmır.",
         "suggestions": "Təkliflər:",
-        "more_budget": "büdcəni ən azı {total} {currency}-ə qaldırın",
+        "more_budget": "bu plan üçün büdcəni {total} {currency}-ə qaldırın",
         "fewer_days": "səfəri 1 gün qısaldın: təxminən {total} {currency}",
         "cheaper_hotel": "daha ucuz otel seçin ({name}): təxminən {total} {currency}",
         "fewer_travelers": "səyahətçi sayını azaldın: yemək, bilet və otaq xərci azalır",
@@ -33,7 +33,7 @@ BUDGET_TEXT = {
         "no_alternative": "Budget fixes: {n} round(s). No cheaper alternatives were found.",
         "day_change": "After a day change the other days are not made cheaper automatically.",
         "suggestions": "Suggestions:",
-        "more_budget": "raise the budget to at least {total} {currency}",
+        "more_budget": "raise the budget to {total} {currency} for this plan",
         "fewer_days": "make the trip 1 day shorter: about {total} {currency}",
         "cheaper_hotel": "choose a cheaper hotel ({name}): about {total} {currency}",
         "fewer_travelers": "travel with fewer people: meals, tickets and rooms cost less",
