@@ -94,7 +94,9 @@ graph TD;
 	tools -.-> limit_reached;
 	fixer -.-> limit_reached;
 	ask_user --> __end__([end]);
-	final --> __end__;
+	final -.-> __end__;
+	final -.-> limit_reached;
+	update_day -.-> limit_reached;
 	limit_reached --> __end__;
 ```
 

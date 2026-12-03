@@ -339,8 +339,9 @@ def _bad_weather_days(state: AgentState, plan: TripPlan) -> set[int]:
     }
 
 
-def _to_trip_plan(output: PlannerOutput | DayChoice, trip: TripInfo, today: date) -> TripPlan:
-    assert isinstance(output, PlannerOutput)
+def _to_trip_plan(output: object, trip: TripInfo, today: date) -> TripPlan:
+    if not isinstance(output, PlannerOutput):
+        raise TypeError(f"expected PlannerOutput, got {type(output).__name__}")
     days = tuple(
         DayPlan(
             day_number=day.day_number,
@@ -470,6 +471,9 @@ def build_graph(  # noqa: C901 - one closure per node keeps the wiring readable 
             state.get("tool_calls", 0) >= limits.max_tool_calls
             or state.get("tokens_used", 0) >= limits.max_tokens_per_task
         )
+
+    def out_of_tokens(tokens_used: int) -> bool:
+        return tokens_used >= limits.max_tokens_per_task
 
     # --- nodes ---
 
@@ -652,7 +656,7 @@ def build_graph(  # noqa: C901 - one closure per node keeps the wiring readable 
         }
 
     def answer_question(state: AgentState) -> dict[str, Any]:
-        if state.get("tokens_used", 0) >= limits.max_tokens_per_task:
+        if out_of_tokens(state.get("tokens_used", 0)):
             return {"limit_reached": True}
         response = llm_with_question_tools.invoke(state["messages"])
         update: dict[str, Any] = {
@@ -950,6 +954,8 @@ def build_graph(  # noqa: C901 - one closure per node keeps the wiring readable 
         prompt: list[BaseMessage] = [SystemMessage(system_prompt), request]
         used = state.get("tokens_used", 0)
         for attempt in range(1, MAX_DAY_ATTEMPTS + 1):
+            if out_of_tokens(used):
+                return {"limit_reached": True, "tokens_used": used}
             try:
                 choice, tokens = structured(DayChoice, prompt)
                 used += tokens
@@ -1038,6 +1044,8 @@ def build_graph(  # noqa: C901 - one closure per node keeps the wiring readable 
     def final(state: AgentState) -> dict[str, Any]:
         if text := state.get("unavailable_city_answer"):
             return {"final_answer": text, "messages": [AIMessage(text)]}
+        if out_of_tokens(state.get("tokens_used", 0)):
+            return {"limit_reached": True}  # the plan stays in the state; only the text is missing
         language = state.get("language", "en")
         data = describe_state(state)
         other_note = ""
@@ -1148,7 +1156,12 @@ def build_graph(  # noqa: C901 - one closure per node keeps the wiring readable 
             return "limit_reached"
         return "final" if state.get("fix_exhausted") else "compute"
 
+    def after_final(state: AgentState) -> str:
+        return "limit_reached" if state.get("limit_reached") else END
+
     def after_update_day(state: AgentState) -> str:
+        if state.get("limit_reached"):
+            return "limit_reached"
         return "approve" if state.get("pending_day") else "final"
 
     def after_approve(state: AgentState) -> str:
@@ -1195,10 +1208,12 @@ def build_graph(  # noqa: C901 - one closure per node keeps the wiring readable 
     graph.add_edge("improve_plan", "compute")
     graph.add_conditional_edges("compute", after_compute, ["fixer", "final"])
     graph.add_conditional_edges("fixer", after_fixer, ["limit_reached", "final", "compute"])
-    graph.add_conditional_edges("update_day", after_update_day, ["approve", "final"])
+    graph.add_conditional_edges(
+        "update_day", after_update_day, ["limit_reached", "approve", "final"]
+    )
     graph.add_conditional_edges("approve", after_approve, ["compute", "final"])
     graph.add_edge("limit_reached", END)
-    graph.add_edge("final", END)
+    graph.add_conditional_edges("final", after_final, ["limit_reached", END])
     return graph.compile(checkpointer=checkpointer)
 
 

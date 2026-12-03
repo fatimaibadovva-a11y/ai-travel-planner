@@ -9,6 +9,7 @@ restaurants 5 Sedef (35), 7 Paris Bistro (70), 8 Chio Chio San (55), 9 Pizza Hut
 import json
 import sqlite3
 from collections.abc import Iterator
+from dataclasses import replace
 from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -24,7 +25,16 @@ from langgraph.types import Command
 from tests.conftest import METEO, OSRM, use_seeded_env
 from tests.unit.agent.fake_llm import ScriptedLLM, tool_call
 from travel_planner import api
-from travel_planner.agent.graph import FIELD_LABELS, build_graph, describe_state, graph_config
+from travel_planner.agent.graph import (
+    FIELD_LABELS,
+    DayChoice,
+    _to_trip_plan,
+    build_graph,
+    describe_state,
+    graph_config,
+)
+from travel_planner.agent.limits import load_limits
+from travel_planner.agent.state import TripInfo
 from travel_planner.db.connection import connect
 from travel_planner.db.repositories import CityRepository
 from travel_planner.domain import TripPlan
@@ -804,3 +814,35 @@ def test_impossible_day_number_is_explained_and_changes_nothing(number: int) -> 
 
     assert state["errors"] == [f"Day {number} does not exist; the plan has days 1 to 2."]
     assert "__interrupt__" not in state and state["plan"] == before["plan"]
+
+
+def test_final_respects_the_token_limit() -> None:
+    llm = planning_llm()
+    llm.chat[1] = AIMessage(
+        "READY",
+        usage_metadata={"input_tokens": 900, "output_tokens": 100, "total_tokens": 1000},
+    )
+    limits = replace(load_limits(), max_tokens_per_task=1000)
+
+    state = run(llm, "səfər", build_graph(llm, InMemorySaver(), lambda: TODAY, limits))
+
+    assert state["limit_reached"] is True and "limit" in state["final_answer"]
+    assert state["plan"] is not None and len(llm.chat) == 1  # the final LLM call was not made
+
+
+def test_update_day_respects_the_token_limit() -> None:
+    llm = planning_llm()
+    saver = InMemorySaver()
+    before = run(llm, "səfər", build_graph(llm, saver, today=lambda: TODAY))
+    llm.structured["ParsedRequest"] = [parsed(intent="update_day", update_day_number=2)]
+    limits = replace(load_limits(), max_tokens_per_task=0)  # nothing may be spent any more
+
+    state = run(llm, "günü dəyiş", build_graph(llm, saver, lambda: TODAY, limits))
+
+    assert state["limit_reached"] is True and "__interrupt__" not in state
+    assert state["plan"] == before["plan"]
+
+
+def test_to_trip_plan_rejects_another_type() -> None:
+    with pytest.raises(TypeError, match="expected PlannerOutput, got DayChoice"):
+        _to_trip_plan(DayChoice(items=[]), TripInfo(), TODAY)

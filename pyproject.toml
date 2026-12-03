@@ -36,7 +36,7 @@ mcp = [
 where = ["src"]
 
 [tool.setuptools.package-data]
-travel_planner = ["db/migrations/*.sql", "agent/prompts/*.md"]
+travel_planner = ["db/migrations/*.sql"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -196,18 +196,24 @@ python scripts/fetch_city_osm.py     # raw OSM data → data/raw/ (git-ignored)
 python scripts/build_city_places.py  # → data/seed/ (same raw data, same output)
 ```
 
-## Limitations
+## Known limitations
 
-- **Sample data**: 14 cities, 250 places; prices are estimates (not live) and are labelled as such.
+- **Sample prices**: 14 cities, 250 places. Prices are not real: for the 11 added cities a script gives every place a
+  step of a fixed price ladder per city tier, ordered by OSM stars and name; Baku, Sheki and Gabala have hand-set
+  sample prices.
+- **The budget excludes travel to and from the city** (flights, trains, buses); the answer and the UI say so.
 - **One currency**: the budget is checked in AZN; other currencies are not converted.
-- **Public services**: the OSRM demo server has no uptime guarantee (the agent falls back to a labelled
-  estimate); Open-Meteo forecasts cover 16 days.
+- **Public services**: the OSRM public demo server has no uptime guarantee (the agent falls back to a labelled
+  straight-line estimate for the rest of the run); Open-Meteo forecasts cover 16 days.
 - **The fixer is cost-first**: to fit a budget it picks the cheapest cheaper option, so a "luxury" request
   can end well below the budget.
 - **LLM prose can be imprecise**: numbers come from code, but the explanatory text is written by the model
   (for example it once wrote "2 nights" for a 2-day trip while the cost table correctly used 1 night).
-- **The schedule keeps the planner's order of places**: lunch waits for 13:00 and dinner for 19:00, so a day
+- **Simple schedule**: places are reordered only between meals (nearest neighbour); lunch waits for 13:00 and dinner for 19:00, so a day
   can have free time, and a long morning can push lunch later. Days that end after 22:00 get a warning.
+- **Question answers are not verified by code**: the tools are limited, but "facts only from tools" is a prompt rule.
+- **Online demo**: the request limit is per browser session and resets on a page reload; all visitors share one SQLite
+  checkpoint file, separated only by a random thread id.
 - **Short-term memory only** (one conversation thread); no user accounts.
 
 ## Future work
