@@ -100,7 +100,7 @@ graph TD;
 
 | Node | Role | LLM? |
 |------|------|------|
-| `parse_request` | Orchestrator: turns the message into structured trip fields and an intent (`plan` / `update_day` / `other`) | yes, structured output |
+| `parse_request` | Orchestrator: turns the message into structured trip fields and an intent (`plan` / `update_day` / `question` / `other`) | yes, structured output |
 | `ask_user` | Asks for missing city, dates, days, travelers, budget or currency (template, AZ/EN) | no |
 | `planner` ⇄ `tools` | Planner: calls `get_weather`, `search_places`, `distance` in a tool loop | yes, tool calling |
 | `finalize_plan` | Turns the planner's choice into a `TripPlan`; rejects place_ids not returned by `search_places`, empty days, repeated attractions, or nights without a hotel | yes, structured output; checks in code |
