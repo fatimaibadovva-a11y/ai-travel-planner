@@ -109,3 +109,17 @@ def test_price_ladder_follows_stars_then_name_keywords() -> None:
     hotels = [price[n] for n in ("Star Otel", "Sheraton Test", "Plain Otel", "Old Motel")]
     assert hotels == [130, 90, 60, 40]
     assert price["Köşk Kafe"] < min(price[f"Yemək {i}"] for i in range(3))
+
+
+def test_castles_and_mausoleums_tagged_as_museum_are_mixed_but_museums_stay_indoor() -> None:
+    data = raw(
+        element(50, "15 əsr Qalası", tourism="museum"),
+        element(51, "Nuh Peyqəmbər Türbəsi", tourism="museum"),
+        element(52, "Qala Muzeyi", tourism="museum"),
+        element(53, "Qala Restoranı", amenity="restaurant"),
+    )
+
+    setting = {p["name"]: p["indoor_outdoor"] for p in builder.build_city(SOURCE, data)["places"]}
+
+    assert setting["15 əsr Qalası"] == setting["Nuh Peyqəmbər Türbəsi"] == "mixed"
+    assert setting["Qala Muzeyi"] == setting["Qala Restoranı"] == "indoor"

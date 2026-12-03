@@ -21,7 +21,8 @@ Sample prices (price_source "sample_data"; no real prices exist in OSM)
   are free. Other sights alternate between two ticket prices; theme parks cost more.
 
 indoor_outdoor: museum, gallery, theatre, mall, hotel, restaurant, cafe → indoor; park, garden,
-viewpoint, nature → outdoor; everything else → mixed.
+viewpoint, nature → outdoor; everything else → mixed. Castles, fortresses, city walls, mausoleums
+and ruins are mixed by name even if OSM tags them as a museum (unless the name says "museum").
 """
 
 import argparse
@@ -99,6 +100,12 @@ LOW_END_RESTAURANT = re.compile(
     r"\b(kafe\w*|cafe|çayxana|çay evi|teahouse|fast ?food|dönər|şaurma)\b", re.IGNORECASE
 )
 FREE_NAME = re.compile(r"meydan|körpü|bulağ|bulaq|seyrangah|bridge", re.IGNORECASE)
+PARTLY_OUTDOOR = re.compile(
+    r"\bqala(sı)?\b|castle|fortress|\bfort\b|city wall|məqbərə|məğbərə|türbə|mausoleum|"
+    r"xarabalıq|ruins",
+    re.IGNORECASE,
+)
+MUSEUM_NAME = re.compile(r"muzey|museum", re.IGNORECASE)
 MAUSOLEUM = re.compile(r"məqbərə|məğbərə|türbə|mausoleum|tomb", re.IGNORECASE)
 NOT_LATIN = re.compile(r"[Ѐ-ӿႠ-ჿ؀-ۿ]")
 
@@ -129,6 +136,7 @@ SKIP_NAMES = {
     "Rabitə qulləsi": "communication tower",
     "Damba": "dam",
     "Naftalan şəhəri Lövhə": "town sign",
+    "Relaks Astara": "same venue as the restaurant 'Relaks' (50 m apart)",
     "Amin Çay Evi": "tea house tagged as lodging",
     "Hərbi təyyarə SU-15": "parked military plane",
     "Ağ Saray": "wedding hall (name:en is 'Wedding Place')",
@@ -300,6 +308,9 @@ def place_record(place: dict[str, Any], city_id: int, updated: str) -> dict[str,
     kind = place["kind"]
     setting = "indoor" if kind in INDOOR_KINDS else "outdoor" if kind in OUTDOOR_KINDS else "mixed"
     local = place["local"]
+    names = f"{place['name']} | {place['name_az']} | {local}"
+    if place["category"] == "attraction" and not MUSEUM_NAME.search(names):
+        setting = "mixed" if PARTLY_OUTDOOR.search(names) else setting
     return {
         "city_id": city_id,
         "name": place["name"],

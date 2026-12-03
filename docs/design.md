@@ -10,7 +10,7 @@ code.
 
 ## 2. Target user
 
-Travellers planning 1–5 day trips to cities in our data (15 cities in Azerbaijan), writing in
+Travellers planning 1–5 day trips to cities in our data (14 cities in Azerbaijan), writing in
 **Azerbaijani or English**, with a fixed budget and possibly a group (family, friends). They want a
 realistic plan quickly and want to change one day without starting again.
 
@@ -162,13 +162,13 @@ failure, never an empty string.
 
 ### Data
 
-- **Baku, Sheki, Gabala**: 54 hand-checked places. The other 12 cities are built by
+- **Baku, Sheki, Gabala**: 54 hand-checked places. The other 11 cities are built by
   `scripts/fetch_city_osm.py` (Overpass, raw JSON kept locally) and `scripts/build_city_places.py`
   (deterministic, so the same raw data gives the same seed files).
 - **Selection**: named OSM objects inside the city bounding box (town node ± radius), target 4 hotels /
   6 restaurants / 8 attractions, minimum 2 / 3 / 4. Banquet halls, dormitories, generic names ("Kafe"),
   Cyrillic-only names and hand-listed non-places are left out. Nothing is invented: a city below the minimum
-  gets no places, only its name (Lankaran, Shusha, Masally).
+  gets no places, only its name (Lankaran, Shusha, Masally, Astara).
 - **Prices** are sample estimates from a documented rule by city tier (resort: Shusha, Naftalan, Quba; town:
   the rest), with cheap and expensive options so the budget fixer has something to swap.
 - **indoor / outdoor** comes from the OSM tags; everything that is not clearly indoor or outdoor is `mixed`.
@@ -218,4 +218,4 @@ version does not have.
 | LLM variability (another model may break the format or the rules) | Wrong extraction or plan | Structured outputs, code checks between steps, eval on 3 models |
 | Prompt injection in user text or data | Model could follow injected instructions | Rule in both prompts; place descriptions are never sent to the LLM; budget and place checks in code; eval cases |
 | Provider limits and costs (rate limits, credits) | Runs can fail mid-way | Per-task limits (`MAX_TOOL_CALLS`, `MAX_TOKENS_PER_TASK`, `AGENT_RECURSION_LIMIT`), safe error result |
-| Only 15 cities and one currency (AZN) | Other requests are declined | The agent says which cities it knows |
+| Only 14 cities and one currency (AZN) | Other requests are declined | The agent says which cities it knows |
