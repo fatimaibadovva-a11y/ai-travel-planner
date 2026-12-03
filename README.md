@@ -50,11 +50,14 @@ always answers in the language of your request), the **model** selector (models 
 22 test cases (11 Azerbaijani, 11 English) across simple, multi-step, tight and impossible budgets, bad
 weather, day changes, missing information, unsupported requests and prompt injection, run on three models:
 
-| Model | Prompt v1 | Prompt v2 (default) |
-|-------|-----------|---------------------|
-| Claude Sonnet 5.5 | 21/22 (the failure was a code bug, since fixed) | 22/22 |
-| GPT-6 Luna (via OpenRouter) | 22/22 | 22/22 |
-| Qwen3 235B (open-weight, via OpenRouter) | 19/22 | 22/22 |
+| Model (prompt v2) | Passed | Cost per task | Average latency |
+|-------------------|--------|---------------|-----------------|
+| GPT-6 Luna (via OpenRouter), **chosen** | 22/22 | $0.0027 | 36.8 s |
+| Claude Sonnet 5.5 | 22/22 | $0.0813 | 32.4 s |
+| Qwen3 235B (open-weight, via OpenRouter) | 18/22 | $0.0043 | 59.1 s |
+
+Measured on commit `550dd12` (2026-12-03), **each case once per model**, so small differences are not meaningful.
+Code changed after that commit (budget verdict, transport modes, service notes), see `docs/PROGRESS.md`.
 
 Full metrics (tool selection, parameters, steps, latency, cost, AZ vs EN, every failed case):
 [docs/evaluation_report.md](docs/evaluation_report.md). What failed in v1 and how v2 fixed it:
