@@ -27,6 +27,7 @@ DAY_START = 9 * 60 + 30
 LUNCH = 13 * 60
 DINNER = 19 * 60
 DAY_END = 22 * 60
+MIN_FREE_TIME = 30
 
 TEXT = {
     "az": {
@@ -35,6 +36,9 @@ TEXT = {
         "per_night": "gecə",
         "leg": "Taksi: {km} km, {min} dəq",
         "approximate": " (təxmini, düz xətt)",
+        "free_time": "Sərbəst vaxt",
+        "free_before_lunch": "Sərbəst vaxt / nahara hazırlıq",
+        "free_before_dinner": "Sərbəst vaxt / şam yeməyinə hazırlıq",
         "other_meals": "Digər yeməklər (cədvəldən kənar): {n}",
         "temp": "maks. {max}° / min. {min}°",
         "no_forecast": "hava proqnozu yoxdur",
@@ -47,6 +51,9 @@ TEXT = {
         "per_night": "night",
         "leg": "Taxi: {km} km, {min} min",
         "approximate": " (approximate, straight line)",
+        "free_time": "Free time",
+        "free_before_lunch": "Free time / before lunch",
+        "free_before_dinner": "Free time / before dinner",
         "other_meals": "Other meals (not scheduled): {n}",
         "temp": "max {max}° / min {min}°",
         "no_forecast": "no weather forecast",
@@ -227,7 +234,19 @@ def build_schedule(
                     }
                 )
                 now += leg.duration_min
-            start = max(now, anchors.get(index, 0))
+            anchor = anchors.get(index, 0)
+            start = max(now, anchor)
+            if start - now >= MIN_FREE_TIME:
+                key = {LUNCH: "free_before_lunch", DINNER: "free_before_dinner"}
+                rows.append(
+                    {
+                        "time": f"{clock(now)}–{clock(start)}",
+                        "name": text[key.get(anchor, "free_time")],
+                        "category": "free_time",
+                        "indoor_outdoor": "",
+                        "price": "",
+                    }
+                )
             now = start + place.estimated_visit_duration_min
             rows.append(
                 {

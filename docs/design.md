@@ -153,8 +153,8 @@ JSONL log line (`ts, run_id, tool, args, duration_ms, status, error`).
 | `update_trip_day(plan, day_number, new_day)` | approve | New plan where only that day differs |
 
 **Day schedule** (`agent/schedule.py`, pure Python): from the plan, the cost estimate and the weather it
-builds each day's header, start-end times (from 09:30, lunch 13:00, dinner 19:00), taxi legs, group prices
-and day total. Day totals + hotel = trip total. A day that ends after 22:00 gets a `day_ends_late` warning.
+builds each day's header, start-end times (from 09:30, lunch 13:00, dinner 19:00), taxi legs, free-time
+rows (gaps of 30 minutes or more), group prices and day total. Day totals + hotel = trip total. A day that ends after 22:00 gets a `day_ends_late` warning.
 The UI tabs and the data for the final answer use the same rows.
 
 External calls use a timeout, up to 3 retries with exponential backoff, and return a `ToolError` on

@@ -82,13 +82,15 @@ def schedule(
 def test_times_follow_durations_travel_lunch_and_dinner() -> None:
     days, issues, _ = schedule(DAY_1)
 
-    assert [(r["time"], r["name"]) for r in days[0]["items"][:7]] == [
+    assert [(r["time"], r["name"]) for r in days[0]["items"][:9]] == [
         ("09:30–10:30", "AZ2"),
         ("10:30–10:37", "Taksi: 2.33 km, 7 dəq"),
+        ("10:37–13:00", "Sərbəst vaxt / nahara hazırlıq"),
         ("13:00–14:15", "AZ3"),  # lunch waits for 13:00
         ("14:15–14:22", "Taksi: 2.33 km, 7 dəq (təxmini, düz xətt)"),
         ("14:22–14:52", "AZ4"),
         ("14:52–14:59", "Taksi: 2.33 km, 7 dəq"),
+        ("14:59–19:00", "Sərbəst vaxt / şam yeməyinə hazırlıq"),
         ("19:00–19:45", "AZ5"),  # dinner waits for 19:00
     ]
     assert issues == []
@@ -98,9 +100,9 @@ def test_morning_restaurant_is_breakfast_only_as_the_first_stop() -> None:
     after_museum, _, _ = schedule(day(1, (2, "morning"), (5, "morning"), (3, "evening")))
     first_stop, _, _ = schedule(day(1, (5, "morning"), (2, "morning"), (3, "evening")))
 
-    assert after_museum[0]["items"][2]["time"] == "13:00–13:45"  # lunch, not 10:37
+    assert after_museum[0]["items"][3]["time"] == "13:00–13:45"  # lunch, not 10:37
     assert first_stop[0]["items"][0]["time"] == "09:30–10:15"  # breakfast
-    assert first_stop[0]["items"][4]["time"] == "19:00–20:15"
+    assert first_stop[0]["items"][5]["time"] == "19:00–20:15"
 
 
 def test_day_past_22_is_flagged() -> None:
@@ -122,7 +124,7 @@ def test_group_prices_and_leg_prices() -> None:
 
 
 def amount(label: str) -> Decimal:
-    return Decimal(0) if label in ("pulsuz", "free") else Decimal(label.split()[0].lstrip("~"))
+    return Decimal(0) if label in ("", "pulsuz", "free") else Decimal(label.split()[0].lstrip("~"))
 
 
 @pytest.mark.parametrize("travelers", [1, 3])
@@ -219,3 +221,23 @@ def test_route_without_a_hotel_keeps_the_first_stop() -> None:
     result = optimize_day(planned, ROUTE, None)
 
     assert [i.place_id for i in result.ordered_items] == [4, 3, 2]
+
+
+def test_free_time_rows_follow_the_request_language_and_have_no_price() -> None:
+    days, _, _ = schedule(DAY_1, language="en")
+
+    free = [r for r in days[0]["items"] if r["category"] == "free_time"]
+    assert [r["name"] for r in free] == ["Free time / before lunch", "Free time / before dinner"]
+    assert all(r["price"] == "" for r in free)
+
+
+@pytest.mark.parametrize(("visit_minutes", "shown"), [(173, True), (174, False)])
+def test_free_time_is_shown_from_30_minutes(
+    visit_minutes: int, shown: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # 09:30 + visit + 7 minutes of travel: 12:30 (a 30-minute gap) or 12:31 (29 minutes)
+    monkeypatch.setitem(PLACES, 2, place(2, "attraction", "15", visit_minutes))
+
+    days, _, _ = schedule(day(1, (2, "morning"), (3, "afternoon")))
+
+    assert any(r["category"] == "free_time" for r in days[0]["items"]) is shown
