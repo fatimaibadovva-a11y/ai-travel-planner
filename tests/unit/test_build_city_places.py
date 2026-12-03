@@ -91,3 +91,21 @@ def test_city_below_the_minimum_gets_no_places_but_stays_known() -> None:
 
 def test_city_without_a_town_node_is_skipped() -> None:
     assert builder.build_city(SOURCE, {"fetched_at": "x", "elements": []}) == "no town node in OSM"
+
+
+def test_price_ladder_follows_stars_then_name_keywords() -> None:
+    data = raw(
+        element(3, "Old Motel", tourism="hotel"),  # lowest ids: the old order put these first
+        element(4, "Plain Otel", tourism="hotel"),
+        element(50, "Sheraton Test", tourism="hotel"),
+        element(60, "Star Otel", tourism="hotel", stars="4"),
+        element(5, "Köşk Kafe", amenity="restaurant"),
+    )
+    data["elements"] = [e for e in data["elements"] if e["id"] not in (10, 11)]
+
+    built = builder.build_city(SOURCE, data)["places"]
+
+    price = {p["name"]: int(p["estimated_price_max"]) for p in built}
+    hotels = [price[n] for n in ("Star Otel", "Sheraton Test", "Plain Otel", "Old Motel")]
+    assert hotels == [130, 90, 60, 40]
+    assert price["Köşk Kafe"] < min(price[f"Yemək {i}"] for i in range(3))

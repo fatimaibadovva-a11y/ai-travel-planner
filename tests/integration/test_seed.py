@@ -1,3 +1,4 @@
+import hashlib
 import json
 import shutil
 import sqlite3
@@ -115,3 +116,23 @@ def test_added_cities_are_found_by_their_az_and_en_names(
     seed_database(db, SEED_DIR)
 
     assert [c.name for c in CityRepository(db).find_by_name(typed)] == [name]
+
+
+def test_demo_places_are_byte_identical_in_places_json() -> None:
+    """Places 1-54 (Baku, Sheki, Gabala): the demo and the eval use these bytes."""
+    data = (SEED_DIR / "places.json").read_bytes()
+
+    assert hashlib.sha256(data[:28929]).hexdigest() == (
+        "6551c208a2e7f2ae7eeef08f3e5f35c111bcbb846de894207d3c6a6bbb3f50fc"
+    )
+    assert data[28929:28930] == b","  # the added cities start here
+
+
+def test_sheraton_is_not_cheaper_than_any_motel_or_hostel_in_ismayilli() -> None:
+    hotels = [p for p in PLACES if p["city_id"] == 15 and p["category"] == "hotel"]
+    price = {p["name"]: int(p["estimated_price_max"]) for p in hotels}
+    sheraton = next(value for name, value in price.items() if "Sheraton" in name)
+
+    cheap = [v for name, v in price.items() if "motel" in name.lower() or "hostel" in name.lower()]
+    assert all(sheraton >= value for value in cheap)
+    assert sheraton == max(price.values())  # the only hotel chain in the city

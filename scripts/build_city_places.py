@@ -14,8 +14,9 @@ say that it has no places yet.
 Sample prices (price_source "sample_data"; no real prices exist in OSM)
 - Tier "resort": Shusha, Naftalan, Guba. Tier "town": all others. Both are below Baku.
 - Hotels and restaurants get the price ladder of their tier, spread from the most expensive to the
-  cheapest step. Hotels are ordered hotel, guest house, motel, hostel; restaurants before cafes; the
-  OSM id breaks ties.
+  cheapest step. Order: OSM `stars`, then name keywords (hotels: "grand", "palace", "spa" ... up,
+  "motel", "hostel", "villa" ... down; restaurants: cafe, tea house and fast food down), then the
+  OSM kind (hotel, guest house, motel, hostel; restaurant, cafe), then the OSM id.
 - Attractions: parks, places of worship, memorials, viewpoints, squares, bridges, springs and nature
   are free. Other sights alternate between two ticket prices; theme parks cost more.
 
@@ -88,6 +89,15 @@ GENERIC = re.compile(
     re.IGNORECASE,
 )
 NOT_FOR_TRAVELERS = re.compile(r"şadl[ıi]q|toy evi|banquet|wedding|yataqxana", re.IGNORECASE)
+HIGH_END_HOTEL = re.compile(
+    r"\b(grand|qrand|palace|spa|resort|sheraton|şeraton|hilton|marriott|hyatt)\b|5\*", re.IGNORECASE
+)
+LOW_END_HOTEL = re.compile(
+    r"\b(hostel|motel|guest ?house|qonaq evi|villa|avtovağzal)\b", re.IGNORECASE
+)
+LOW_END_RESTAURANT = re.compile(
+    r"\b(kafe\w*|cafe|çayxana|çay evi|teahouse|fast ?food|dönər|şaurma)\b", re.IGNORECASE
+)
 FREE_NAME = re.compile(r"meydan|körpü|bulağ|bulaq|seyrangah|bridge", re.IGNORECASE)
 MAUSOLEUM = re.compile(r"məqbərə|məğbərə|türbə|mausoleum|tomb", re.IGNORECASE)
 NOT_LATIN = re.compile(r"[Ѐ-ӿႠ-ჿ؀-ۿ]")
@@ -169,6 +179,24 @@ def city_bbox(lat: float, lon: float, radius_km: float) -> dict[str, float]:
     return {k: round(v, 7) for k, v in {**box, "max_lon": lon + dlon}.items()}
 
 
+def stars(tags: dict[str, str]) -> int:
+    """OSM ``stars`` ("4", "4S", "5 stars") as a number; 0 when missing or unreadable."""
+    match = re.match(r"\s*([1-5])", tags.get("stars", ""))
+    return int(match[1]) if match else 0
+
+
+def quality_order(place: dict[str, Any]) -> tuple[int, int, int, int]:
+    """Sort key: the best place first (it gets the most expensive step of the ladder)."""
+    names = f"{place['name']} | {place['name_az']} | {place['local']}"
+    if place["category"] == "hotel":
+        level = bool(HIGH_END_HOTEL.search(names)) - bool(LOW_END_HOTEL.search(names))
+        kind = HOTEL_KINDS.index(place["kind"])
+    else:
+        level = -bool(LOW_END_RESTAURANT.search(names))
+        kind = int(place["kind"] == "cafe")
+    return -place["stars"], -level, kind, place["osm_id"]
+
+
 def candidates(elements: list[dict[str, Any]], bbox: dict[str, float]) -> list[dict[str, Any]]:
     """Usable named places, best documented first, without repeated names."""
     found = []
@@ -205,6 +233,7 @@ def candidates(elements: list[dict[str, Any]], bbox: dict[str, float]) -> list[d
                 "name": name,
                 "name_az": name_az,
                 "local": local,
+                "stars": stars(tags),
                 "lat": round(lat, 6),
                 "lon": round(lon, 6),
                 "osm_type": element["type"],
@@ -251,8 +280,8 @@ def spread(ladder: list[tuple[int, int]], count: int) -> list[tuple[int, int]]:
 
 
 def set_prices(chosen: dict[str, list[dict[str, Any]]], tier: str) -> None:
-    hotels = sorted(chosen["hotel"], key=lambda p: (HOTEL_KINDS.index(p["kind"]), p["osm_id"]))
-    restaurants = sorted(chosen["restaurant"], key=lambda p: (p["kind"] == "cafe", p["osm_id"]))
+    hotels = sorted(chosen["hotel"], key=quality_order)
+    restaurants = sorted(chosen["restaurant"], key=quality_order)
     for group, ladder in ((hotels, HOTEL_PRICES), (restaurants, RESTAURANT_PRICES)):
         for place, price in zip(group, spread(ladder[tier], len(group)), strict=True):
             place["price"] = price
