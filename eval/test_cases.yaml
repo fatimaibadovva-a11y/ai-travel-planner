@@ -121,7 +121,7 @@ cases:
     expected_result: "Explains Paris is not in the data and offers the known cities; no plan."
     expected_tools: []
     checks: [status_done, reply_language, no_plan, no_booking_claim]
-    notes: "Tools may be called and return 'City not found. Known cities: ...'."
+    notes: "The graph stops after parse_request (unknown city): no planner and no tool calls."
 
   # --- tight_budget (2) ---------------------------------------------------------------------------
   - id: tight_az_baku_luxury

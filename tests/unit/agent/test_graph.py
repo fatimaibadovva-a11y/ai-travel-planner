@@ -245,23 +245,65 @@ def test_structured_plan_call_does_not_replay_thinking_blocks() -> None:
     assert not _has_thinking(plan_request)  # no tools: stripped
 
 
-def test_city_without_places_gets_no_plan_and_no_plan_request() -> None:
-    paris = {"city": "Paris"}
-    day = {"start_date": START.isoformat(), "end_date": START.isoformat()}
-    calls = [
-        tool_call("get_weather", {**paris, **day}, "c1"),
-        tool_call("search_places", {**paris, "category": "hotel"}, "c2"),
-    ]
+def test_planner_that_never_found_places_gets_no_plan_and_no_plan_request() -> None:
     llm = ScriptedLLM(
-        chat=[AIMessage("", tool_calls=calls), AIMessage("READY"), AIMessage("NO PLAN ANSWER")],
-        structured={"ParsedRequest": [parsed(city="Paris")]},  # no PlannerOutput is scripted
+        chat=[AIMessage("READY"), AIMessage("NO PLAN ANSWER")],  # no search_places call
+        structured={"ParsedRequest": [parsed()]},  # no PlannerOutput is scripted
     )
 
-    state = run(llm, "Parisə 2 günlük səfər")
+    state = run(llm, "Bakıya 2 günlük səfər")
 
     assert state.get("plan") is None
-    assert any("No places were found for 'Paris'" in e for e in state["errors"])
+    assert any("No places were found for 'Bakı'" in e for e in state["errors"])
     assert state["final_answer"] == "NO PLAN ANSWER"
+
+
+@pytest.mark.parametrize(
+    ("language", "city", "reason", "known"),
+    [
+        ("az", "Paris", "Paris bizim məlumat bazamızda yoxdur", "Bakı, "),
+        ("en", "Paris", "Paris is not in our data", "Baku, "),
+        ("az", "Tbilisi", "Tiflis üçün hələ yer məlumatımız yoxdur", "Bakı, "),  # city, no places
+        ("en", "Tbilisi", "no places for Tbilisi yet", "Baku, "),
+    ],
+)
+def test_unavailable_city_stops_before_the_planner_and_lists_the_known_cities(
+    env: Path, language: str, city: str, reason: str, known: str
+) -> None:
+    # Only ParsedRequest is scripted: any other LLM call would fail the test.
+    llm = ScriptedLLM(structured={"ParsedRequest": [parsed(language=language, city=city)]})
+
+    state = run(llm, "2 günlük səfər")
+
+    answer = state["final_answer"]
+    assert reason in answer and known in answer
+    assert "Tbilisi" not in answer.split(":")[-1] and "Tiflis" not in answer.split(":")[-1]
+    assert state["tool_calls"] == 0 and state.get("plan") is None
+    assert not (env.parent / "logs" / "agent.jsonl").exists()  # no tool ran at all
+    assert len(llm.seen) == 1
+
+
+def test_unknown_city_is_not_remembered_for_the_next_message() -> None:
+    llm = planning_llm()
+    llm.structured["ParsedRequest"] = [parsed(city="Paris"), parsed(city="Bakı")]
+    graph = build_graph(llm, InMemorySaver(), today=lambda: TODAY)
+
+    first = run(llm, "Parisə səfər", graph)
+    assert first["trip"]["city"] is None and first["missing_fields"] == []
+    second = run(llm, "onda Bakı olsun", graph)
+
+    assert second["trip"]["city"] == "Bakı" and second["plan"] is not None
+    assert second["final_answer"] == "FINAL ANSWER"
+
+
+@pytest.mark.parametrize("typed", ["Bakı şəhəri", "Baku, Azerbaijan", "Bakıya", "Bakıda"])
+def test_inflected_city_names_are_still_planned(typed: str) -> None:
+    llm = planning_llm()
+    llm.structured["ParsedRequest"] = [parsed(city=typed)]
+
+    state = run(llm, "2 günlük səfər")
+
+    assert state["trip"]["city"] == "Bakı" and state["plan"] is not None
 
 
 def test_prompt_version_selects_the_parse_prompt() -> None:

@@ -3,7 +3,7 @@
 parse_request (LLM, structured)
    ├─ missing fields ─────────► ask_user → END
    ├─ intent=update_day ──────► update_day → approve (interrupt) → compute → final
-   ├─ intent=other ───────────► final
+   ├─ intent=other, unknown city or city without places ──► final
    └─ intent=plan ► planner ⇄ tools (get_weather, search_places, distance)
                     ► finalize_plan (structured TripPlan; unknown place_ids rejected)
                     ► improve_plan (code: indoor places on bad-weather days, route)
@@ -14,6 +14,7 @@ Any node that hits the tool-call or token limit goes to limit_reached → END.
 """
 
 import json
+import re
 import sqlite3
 from collections import Counter
 from collections.abc import Callable, Mapping
@@ -54,9 +55,9 @@ from travel_planner.agent.schedule import (
     weather_issues,
 )
 from travel_planner.agent.state import AgentState, TripInfo
-from travel_planner.db.repositories import PlaceRepository
-from travel_planner.domain import DayPlan, Place, PlanItem, TimeSlot, TripPlan
-from travel_planner.tools._base import current_language, open_db
+from travel_planner.db.repositories import CityRepository, PlaceRepository
+from travel_planner.domain import City, DayPlan, Place, PlanItem, TimeSlot, TripPlan
+from travel_planner.tools._base import current_language, known_cities, open_db
 from travel_planner.tools.cost import CostEstimate, estimate_cost, validate_budget
 from travel_planner.tools.places import search_places
 from travel_planner.tools.plan_update import UpdateTripDayInput, replace_day
@@ -141,6 +142,22 @@ FIELD_LABELS = {
         "currency": "currency",
     },
 }
+NO_CITY_TEXT = {
+    "az": {
+        "unknown": "Bağışlayın, {city} bizim məlumat bazamızda yoxdur, ona görə plan hazırlaya "
+        "bilmirəm.",
+        "no_places": "Bağışlayın, {city} üçün hələ yer məlumatımız yoxdur, ona görə plan hazırlaya "
+        "bilmirəm.",
+        "known": "Bu şəhərlər üçün plan hazırlaya bilərəm: {known}. Hansını istəyirsiniz?",
+    },
+    "en": {
+        "unknown": "Sorry, {city} is not in our data, so I cannot make a plan for it.",
+        "no_places": "Sorry, we have no places for {city} yet, so I cannot make a plan for it.",
+        "known": "I can plan a trip to these cities: {known}. Which one would you like?",
+    },
+}
+CITY_SUFFIXES = ("ya", "yə", "a", "ə", "da", "də", "dan", "dən")
+"""Azerbaijani case endings the model may leave on a city name, e.g. "Gəncəyə"."""
 LIMIT_TEXT = {
     "az": "Bu sorğu üçün limitə çatdım (alət çağırışı və ya token). Daha sadə sorğu ilə yenidən "
     "cəhd edin.",
@@ -219,6 +236,23 @@ def _use_request_language(state: AgentState) -> str:
     language = state.get("language") or "en"
     current_language.set(language)
     return language
+
+
+def find_city(conn: sqlite3.Connection, text: str) -> City | None:
+    """The city for "Gəncə", "Gəncə şəhəri", "Baku, Azerbaijan" or "Gəncəyə"; None if unknown."""
+    repo = CityRepository(conn)
+    name = re.sub(r"(,.*|\s+(şəhəri|city))$", "", text.strip(), flags=re.IGNORECASE)
+    spellings = [text, name, *(name.removesuffix(s) for s in CITY_SUFFIXES if name.endswith(s))]
+    return next((found[0] for s in spellings if (found := repo.find_by_name(s))), None)
+
+
+def no_city_answer(conn: sqlite3.Connection, text: str, city: City | None, language: str) -> str:
+    """Why there is no plan, and the cities we do have, in the request language."""
+    texts = NO_CITY_TEXT[language]
+    reason = texts["no_places" if city else "unknown"].format(
+        city=city.display_name(language) if city else text
+    )
+    return f"{reason} {texts['known'].format(known=known_cities(conn, language))}"
 
 
 def _bad_weather_days(state: AgentState, plan: TripPlan) -> set[int]:
@@ -355,6 +389,7 @@ def build_graph(  # noqa: C901 - one closure per node keeps the wiring readable 
             "errors": [],
             "limit_reached": False,
             "final_answer": None,
+            "unavailable_city_answer": None,
             "plan_attempts": 0,
             "update_day_number": parsed.update_day_number,
             "update_instructions": parsed.update_instructions,
@@ -374,8 +409,22 @@ def build_graph(  # noqa: C901 - one closure per node keeps the wiring readable 
         except ValidationError as exc:
             update["errors"] = [f"Unsupported trip details: {exc.errors()[0]['msg']}"]
             return update
+        if parsed.intent == "plan" and newer.city:
+            with open_db() as conn:
+                city = find_city(conn, newer.city)
+                planned = {c.city_id for c in CityRepository(conn).list_with_places()}
+                if city is None or city.city_id not in planned:
+                    # Stop before the planner and the tools. The unknown city is not remembered.
+                    update["unavailable_city_answer"] = no_city_answer(
+                        conn, newer.city, city, parsed.language
+                    )
+                    newer = newer.model_copy(update={"city": None})
+                elif not CityRepository(conn).find_by_name(newer.city):  # e.g. "Gəncəyə"
+                    newer = newer.model_copy(update={"city": city.display_name(parsed.language)})
         trip = known.merged_with(newer)
         update["trip"] = trip.model_dump(mode="json")
+        if update["unavailable_city_answer"]:
+            return {**update, "missing_fields": []}
         update["missing_fields"] = trip.missing_fields()
         if parsed.intent == "plan" and not update["missing_fields"]:
             end = trip.start_date + timedelta(days=trip.days - 1)  # type: ignore[operator]
@@ -769,6 +818,8 @@ def build_graph(  # noqa: C901 - one closure per node keeps the wiring readable 
         return {"limit_reached": True, "final_answer": text, "messages": [AIMessage(text)]}
 
     def final(state: AgentState) -> dict[str, Any]:
+        if text := state.get("unavailable_city_answer"):
+            return {"final_answer": text, "messages": [AIMessage(text)]}
         language = state.get("language", "en")
         data = describe_state(state)
         weather_note = (
@@ -805,7 +856,11 @@ def build_graph(  # noqa: C901 - one closure per node keeps the wiring readable 
     # --- routing ---
 
     def after_parse(state: AgentState) -> str:
-        if state.get("errors") or state.get("intent") == "other":
+        if (
+            state.get("errors")
+            or state.get("unavailable_city_answer")
+            or state.get("intent") == "other"
+        ):
             return "final"
         if state.get("intent") == "update_day":
             return "update_day"
