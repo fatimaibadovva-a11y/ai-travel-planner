@@ -12,6 +12,7 @@ import respx
 from tests.unit.tools.conftest import METEO, OSRM
 from travel_planner.db.connection import connect
 from travel_planner.domain import DayPlan, Place, PlanItem, TripPlan
+from travel_planner.tools._base import current_run_id
 from travel_planner.tools.cities import list_cities
 from travel_planner.tools.cost import (
     BudgetCheck,
@@ -20,6 +21,7 @@ from travel_planner.tools.cost import (
     ValidateBudgetInput,
     calculate_cost,
     check_budget,
+    estimate_cost,
 )
 from travel_planner.tools.distance import distance
 from travel_planner.tools.places import search_places
@@ -144,6 +146,92 @@ def test_distance_falls_back_to_labelled_haversine() -> None:
     result = distance.invoke({"from_place_id": 1, "to_place_id": 2})
     assert (result["method"], result["approximate"]) == ("haversine", True)
     assert result["distance_km"] > 0
+
+
+def three_stop_plan() -> TripPlan:
+    stops = [(11, "morning"), (5, "afternoon"), (12, "afternoon"), (8, "evening")]
+    items = tuple(
+        PlanItem(place_id=pid, day=1, order=k, time_slot=slot)
+        for k, (pid, slot) in enumerate(stops)
+    )
+    return TripPlan(
+        city="Baku", start_date=date(2026, 12, 10), days=(DayPlan(day_number=1, items=items),)
+    )
+
+
+@respx.mock
+def test_one_run_asks_osrm_once_per_leg() -> None:
+    route = respx.get(url__startswith=f"{OSRM}/route/v1/driving/").mock(
+        return_value=httpx.Response(
+            200, json={"code": "Ok", "routes": [{"distance": 1000.0, "duration": 120.0}]}
+        )
+    )
+    token = current_run_id.set("run-cache")
+    try:
+        first = estimate_cost.invoke({"plan": three_stop_plan(), "travelers": 2})
+        second = estimate_cost.invoke({"plan": three_stop_plan(), "travelers": 2})
+        assert first == second and first["transport_approximate"] is False
+        assert route.call_count == 3  # 4 stops, 3 legs, 2 rounds
+    finally:
+        current_run_id.reset(token)
+
+    token = current_run_id.set("another-run")
+    try:
+        estimate_cost.invoke({"plan": three_stop_plan(), "travelers": 2})
+    finally:
+        current_run_id.reset(token)
+    assert route.call_count == 6  # another run does not share the cache
+
+
+@respx.mock
+def test_dead_osrm_is_retried_for_one_leg_only(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("HTTP_MAX_RETRIES", "2")
+    monkeypatch.setattr("time.sleep", lambda seconds: None)
+    monkeypatch.setattr("travel_planner.tools._http.BACKOFF_BASE_S", 0)
+    route = respx.get(url__startswith=f"{OSRM}/route/v1/driving/").mock(
+        return_value=httpx.Response(503)
+    )
+    token = current_run_id.set("run-dead-osrm")
+    try:
+        cost = estimate_cost.invoke({"plan": three_stop_plan(), "travelers": 2})
+        leg = distance.invoke({"from_place_id": 8, "to_place_id": 11})
+    finally:
+        current_run_id.reset(token)
+
+    assert route.call_count == 3  # one leg: 1 try + 2 retries
+    assert [x["approximate"] for x in cost["days"][0]["legs"]] == [True, True, True]
+    assert (leg["method"], leg["approximate"]) == ("haversine", True)
+
+
+@respx.mock
+def test_rejected_leg_does_not_switch_osrm_off() -> None:
+    route = respx.get(url__startswith=f"{OSRM}/route/v1/driving/").mock(
+        side_effect=[
+            httpx.Response(400, json={"code": "NoRoute"}),
+            httpx.Response(
+                200, json={"code": "Ok", "routes": [{"distance": 1000.0, "duration": 120.0}]}
+            ),
+        ]
+    )
+    token = current_run_id.set("run-no-route")
+    try:
+        methods = [
+            distance.invoke({"from_place_id": a, "to_place_id": b})["method"]
+            for a, b in ((1, 2), (2, 3))
+        ]
+    finally:
+        current_run_id.reset(token)
+    assert methods == ["haversine", "osrm"] and route.call_count == 2
+
+
+def test_same_place_is_exact_and_not_labelled_osrm() -> None:
+    result = distance.invoke({"from_place_id": 1, "to_place_id": 1})
+    assert (result["distance_km"], result["method"], result["approximate"], result["source"]) == (
+        0.0,
+        "haversine",
+        False,
+        "same place",
+    )
 
 
 # --- estimate_cost and validate_budget ----------------------------------------------------------

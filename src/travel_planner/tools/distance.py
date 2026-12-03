@@ -1,6 +1,14 @@
-"""distance: road distance between two places from OSRM, with a labelled haversine fallback."""
+"""distance: road distance between two places from OSRM, with a labelled haversine fallback.
+
+Within one agent run every pair is measured once, and after OSRM failed for good (all retries) the
+rest of the run uses the fallback without calling it again. Otherwise each leg of a plan would wait
+for all retries, in every budget-fix round.
+"""
 
 import math
+import threading
+from collections import OrderedDict
+from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from langchain_core.tools import tool
@@ -9,12 +17,40 @@ from pydantic import BaseModel, Field
 from travel_planner.config import load_settings
 from travel_planner.db.repositories import PlaceRepository
 from travel_planner.domain import ErrorCode, GeoPoint
-from travel_planner.tools._base import ToolCallError, open_db, run_tool
+from travel_planner.tools._base import ToolCallError, current_run_id, open_db, run_tool
 from travel_planner.tools._http import HttpError, get_json
 
 EARTH_RADIUS_KM = 6371.0088
 FALLBACK_SPEED_KMH = 30.0
 """Assumed average city driving speed, used only to estimate duration when OSRM is unavailable."""
+
+
+MAX_CACHED_RUNS = 20
+
+
+@dataclass
+class _RunRoutes:
+    """What one agent run already knows. The lock makes parallel tool calls share one failure."""
+
+    results: dict[tuple[int, int], "DistanceResult"] = field(default_factory=dict)
+    osrm_down: bool = False
+    lock: threading.Lock = field(default_factory=threading.Lock)
+
+
+_runs: OrderedDict[str, _RunRoutes] = OrderedDict()
+_runs_lock = threading.Lock()
+
+
+def _routes_of_this_run() -> _RunRoutes:
+    run_id = current_run_id.get()
+    if run_id == "no-run":  # called outside the agent (MCP server, scripts): nothing to share
+        return _RunRoutes()
+    with _runs_lock:
+        routes = _runs.setdefault(run_id, _RunRoutes())
+        _runs.move_to_end(run_id)
+        while len(_runs) > MAX_CACHED_RUNS:
+            _runs.popitem(last=False)
+        return routes
 
 
 class DistanceInput(BaseModel):
@@ -44,6 +80,15 @@ def haversine_km(a: GeoPoint, b: GeoPoint) -> float:
 
 
 def measure_distance(args: DistanceInput) -> DistanceResult:
+    routes = _routes_of_this_run()
+    pair = (args.from_place_id, args.to_place_id)
+    with routes.lock:
+        if pair not in routes.results:
+            routes.results[pair] = _measure(args, routes)
+        return routes.results[pair]
+
+
+def _measure(args: DistanceInput, routes: _RunRoutes) -> DistanceResult:
     with open_db() as conn:
         places = PlaceRepository(conn).get_many([args.from_place_id, args.to_place_id])
     missing = [pid for pid in (args.from_place_id, args.to_place_id) if pid not in places]
@@ -60,11 +105,15 @@ def measure_distance(args: DistanceInput) -> DistanceResult:
             **base,
             distance_km=0.0,
             duration_min=0.0,
-            method="osrm",
+            method="haversine",
             approximate=False,
             source="same place",
         )
     try:
+        if routes.osrm_down:
+            raise HttpError(
+                ErrorCode.PROVIDER_UNAVAILABLE, "OSRM failed earlier in this run.", True
+            )
         payload = get_json(
             f"{load_settings().osrm_base_url}/route/v1/driving/"
             f"{start.lon},{start.lat};{end.lon},{end.lat}",
@@ -80,8 +129,12 @@ def measure_distance(args: DistanceInput) -> DistanceResult:
                 approximate=False,
                 source="OSRM",
             )
-    except (HttpError, KeyError, IndexError, TypeError):
-        pass  # fall back below; the result is labelled approximate
+    except HttpError as exc:
+        # Retryable = the server did not answer. A rejected request concerns only this leg.
+        routes.osrm_down = routes.osrm_down or exc.retryable
+    except (KeyError, IndexError, TypeError):
+        pass  # unexpected payload for this leg
+    # Fallback: the result is labelled approximate.
     km = haversine_km(start, end)
     return DistanceResult(
         **base,
