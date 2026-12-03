@@ -28,6 +28,23 @@ city_id,alias,language,source
 5,Гянджа,ru,OpenStreetMap contributors (ODbL) via Overpass API
 5,Gence,tr,OpenStreetMap contributors (ODbL) via Overpass API
 5,Gandja,en,manual spelling
+6,Sumqayıt,,OpenStreetMap contributors (ODbL) via Overpass API
+6,Sumgayit,en,OpenStreetMap contributors (ODbL) via Overpass API
+6,Сумгаит,ru,OpenStreetMap contributors (ODbL) via Overpass API
+6,Sumgayıt,tr,OpenStreetMap contributors (ODbL) via Overpass API
+6,Sumqayit,az,manual spelling
+6,Sumgait,en,manual spelling
+7,Mingəçevir,,OpenStreetMap contributors (ODbL) via Overpass API
+7,Mingachevir,en,OpenStreetMap contributors (ODbL) via Overpass API
+7,Мингечевир,ru,OpenStreetMap contributors (ODbL) via Overpass API
+7,Mingeçevir,tr,OpenStreetMap contributors (ODbL) via Overpass API
+7,Mingecevir,az,manual spelling
+7,Mingechevir,en,manual spelling
+8,Naftalan,,OpenStreetMap contributors (ODbL) via Overpass API
+8,Нафталан,ru,OpenStreetMap contributors (ODbL) via Overpass API
+9,Göygöl,,OpenStreetMap contributors (ODbL) via Overpass API
+9,Гёйгёль,ru,OpenStreetMap contributors (ODbL) via Overpass API
+9,Goygol,az,manual spelling
 10,Şuşa,,OpenStreetMap contributors (ODbL) via Overpass API
 10,Shusha,en,OpenStreetMap contributors (ODbL) via Overpass API
 10,Шуша,ru,OpenStreetMap contributors (ODbL) via Overpass API
@@ -37,6 +54,12 @@ city_id,alias,language,source
 11,Ленкаран,ru,OpenStreetMap contributors (ODbL) via Overpass API
 11,Lenkeran,tr,OpenStreetMap contributors (ODbL) via Overpass API
 11,Lenkoran,en,manual spelling
+12,Astara,,OpenStreetMap contributors (ODbL) via Overpass API
+12,Астара,ru,OpenStreetMap contributors (ODbL) via Overpass API
+13,Masallı,,OpenStreetMap contributors (ODbL) via Overpass API
+13,Masally,en,OpenStreetMap contributors (ODbL) via Overpass API
+13,Масаллы,ru,OpenStreetMap contributors (ODbL) via Overpass API
+13,Masalli,az,manual spelling
 14,Şamaxı,,OpenStreetMap contributors (ODbL) via Overpass API
 14,Shamakhi,en,OpenStreetMap contributors (ODbL) via Overpass API
 14,Шемаха,ru,OpenStreetMap contributors (ODbL) via Overpass API

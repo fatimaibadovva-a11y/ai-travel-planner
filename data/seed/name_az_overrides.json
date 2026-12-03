@@ -58,5 +58,11 @@
     "name": "Tarıx Muzeyi",
     "name_az": "Tarix Muzeyi",
     "reason": "typo in OSM name ('Tarıx Muzeyi')"
+  },
+  {
+    "city_id": 7,
+    "name": "Göı Sahil Restoran",
+    "name_az": "Göy Sahil Restoran",
+    "reason": "typo in OSM name ('Göı Sahil Restoran')"
   }
 ]

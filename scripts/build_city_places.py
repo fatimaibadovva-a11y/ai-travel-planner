@@ -16,8 +16,8 @@ Sample prices (price_source "sample_data"; no real prices exist in OSM)
 - Hotels and restaurants get the price ladder of their tier, spread from the most expensive to the
   cheapest step. Hotels are ordered hotel, guest house, motel, hostel; restaurants before cafes; the
   OSM id breaks ties.
-- Attractions: parks, places of worship, memorials, viewpoints and nature are free. Other sights
-  alternate between two ticket prices; theme parks cost more.
+- Attractions: parks, places of worship, memorials, viewpoints, squares, bridges, springs and nature
+  are free. Other sights alternate between two ticket prices; theme parks cost more.
 
 indoor_outdoor: museum, gallery, theatre, mall, hotel, restaurant, cafe → indoor; park, garden,
 viewpoint, nature → outdoor; everything else → mixed.
@@ -81,13 +81,14 @@ MAX_PER_GROUP = 3  # at most 3 parks, 3 places of worship, 3 memorials, unless t
 GROUPS = {"park": "park", "garden": "park", "memorial": "memorial", "monument": "memorial"}
 GROUPS |= {"place_of_worship": "worship", "mosque": "worship", "church": "worship"}
 
-# Names that say nothing about the place, and banquet halls (weddings), which are not restaurants.
+# Names that say nothing about the place; banquet halls (weddings) and workers' dormitories.
 GENERIC = re.compile(
     r"(kafe|cafe|restoran|restaurant|motel|hotel|otel|hostel|park|abidə|heykəl|muzey|"
-    r"məscid|məçid|bayraq|qonaq evi|[\d\W]+)",
+    r"məscid|məçid|bayraq|dövlət bayrağı|qonaq evi|mehmanxana|çayxana|çay evi|qullə|[\d\W]+)",
     re.IGNORECASE,
 )
-BANQUET_HALL = re.compile(r"şadl[ıi]q|toy evi|banquet|wedding", re.IGNORECASE)
+NOT_FOR_TRAVELERS = re.compile(r"şadl[ıi]q|toy evi|banquet|wedding|yataqxana", re.IGNORECASE)
+FREE_NAME = re.compile(r"meydan|körpü|bulağ|bulaq|seyrangah|bridge", re.IGNORECASE)
 MAUSOLEUM = re.compile(r"məqbərə|məğbərə|türbə|mausoleum|tomb", re.IGNORECASE)
 NOT_LATIN = re.compile(r"[Ѐ-ӿႠ-ჿ؀-ۿ]")
 
@@ -114,6 +115,9 @@ SKIP_NAMES = {
     "Quba Giriş": "town entrance sign",
     "Qala Türməsi": "prison building",
     "Ləzzət Restoran Car": "restaurant tagged as lodging",
+    "Rabitə qulləsi": "communication tower",
+    "Damba": "dam",
+    "Naftalan şəhəri Lövhə": "town sign",
     "Amin Çay Evi": "tea house tagged as lodging",
     "Hərbi təyyarə SU-15": "parked military plane",
     "Ağ Saray": "wedding hall (name:en is 'Wedding Place')",
@@ -121,6 +125,7 @@ SKIP_NAMES = {
 }
 # OSM name:en values with text that is not part of the name.
 NAME_EN_FIXES = {
+    "Capital bank": "Mingəçevir şəhərinin tarixi muzeyi",  # a museum; name:en is a former tenant
     "Old doomed Turkish bathroom - Hundur Gumbazli High Domed Hamam": "High Domed Hamam",
 }
 MAPPER_NOTE = re.compile(r"\W*\(?real location.*", re.IGNORECASE)
@@ -130,7 +135,7 @@ def clean_name(value: str) -> str:
     """Cleanup as for the first three cities (Cyrillic schwa → ə, no " \\ ..." suffix), and no
     mapper notes such as "(Real Location, as of 2019)"."""
     value = unicodedata.normalize("NFC", value).replace("ә", "ə").replace("Ә", "Ə")
-    value = MAPPER_NOTE.sub("", value.split(" \\ ")[0])
+    value = MAPPER_NOTE.sub("", value.split(" \\ ")[0].split(";")[0])
     return " ".join(value.replace('"', "").split())
 
 
@@ -183,7 +188,7 @@ def candidates(elements: list[dict[str, Any]], bbox: dict[str, float]) -> list[d
         english = tags.get("name:en") or local
         name = clean_name(NAME_EN_FIXES.get(english, english))
         bad = any(
-            GENERIC.fullmatch(n) or NOT_LATIN.search(n) or BANQUET_HALL.search(n)
+            GENERIC.fullmatch(n) or NOT_LATIN.search(n) or NOT_FOR_TRAVELERS.search(n)
             for n in (local, name, name_az)
         )
         if not inside or bad:
@@ -252,7 +257,7 @@ def set_prices(chosen: dict[str, list[dict[str, Any]]], tier: str) -> None:
             place["price"] = price
     tickets = 0
     for place in sorted(chosen["attraction"], key=lambda p: p["osm_id"]):
-        if place["kind"] in FREE_KINDS:
+        if place["kind"] in FREE_KINDS or FREE_NAME.search(place["local"]):
             place["price"] = (0, 0)
         elif place["kind"] == "theme_park":
             place["price"] = THEME_PARK_PRICE[tier]

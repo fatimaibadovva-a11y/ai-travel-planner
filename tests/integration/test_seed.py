@@ -97,6 +97,10 @@ def test_override_for_unknown_place_is_reported_and_nothing_is_written(
         ("Gusar", "Qusar"),
         ("Zaqatala", "Zaqatala"),
         ("Zagatala", "Zaqatala"),
+        ("Sumqayıt", "Sumgait"),
+        ("Mingəçevir", "Mingachevir"),
+        ("Goygol", "Goygol"),
+        ("Masallı", "Masally"),
     ],
 )
 def test_added_cities_are_found_by_their_az_and_en_names(
