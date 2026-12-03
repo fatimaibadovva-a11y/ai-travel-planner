@@ -4,6 +4,7 @@ from typing import Any
 
 from langchain_core.tools import BaseTool
 
+from travel_planner.tools.cities import list_cities
 from travel_planner.tools.cost import estimate_cost, validate_budget
 from travel_planner.tools.distance import distance
 from travel_planner.tools.places import search_places
@@ -17,10 +18,14 @@ ALL_TOOLS: list[BaseTool] = [
     estimate_cost,
     validate_budget,
     update_trip_day,
+    list_cities,
 ]
 
 LLM_TOOLS: list[BaseTool] = [get_weather, search_places, distance]
 """Tools the planner LLM may call; the others are called by graph code."""
+
+QUESTION_TOOLS: list[BaseTool] = [list_cities, search_places, get_weather]
+"""Read-only tools for answering questions (no plan, no cost, no changes)."""
 
 
 def export_schemas() -> list[dict[str, Any]]:

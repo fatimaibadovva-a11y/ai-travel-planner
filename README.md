@@ -123,7 +123,7 @@ docs/                       design, evaluation report, prompt changelog, progres
 
 ### MCP server (optional)
 
-The six tools in `tools/registry.py` are also available over the Model Context Protocol (stdio):
+The seven tools in `tools/registry.py` are also available over the Model Context Protocol (stdio):
 
 ```bash
 pip install -e ".[mcp]"

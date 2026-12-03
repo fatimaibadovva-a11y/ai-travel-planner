@@ -10,7 +10,9 @@ import pytest
 import respx
 
 from tests.unit.tools.conftest import METEO, OSRM
+from travel_planner.db.connection import connect
 from travel_planner.domain import DayPlan, Place, PlanItem, TripPlan
+from travel_planner.tools.cities import list_cities
 from travel_planner.tools.cost import (
     BudgetCheck,
     CostItem,
@@ -96,6 +98,29 @@ def test_search_places_empty_result_is_explicit() -> None:
     assert result["places"] == []
     assert result["message"] == "no places matched"
     assert result["filters"]["max_price"] == 1
+
+
+# --- list_cities ---------------------------------------------------------------------------------
+
+
+def test_list_cities_returns_cities_with_places_and_counts(tool_env: Path) -> None:
+    result = list_cities.invoke({})
+
+    cities = {c["name_en"]: c for c in result["cities"]}
+    assert cities["Sheki"]["name_az"] == "Şəki"
+    assert cities["Sheki"]["places"] == {"attraction": 8, "hotel": 4, "restaurant": 6}
+    assert "Tbilisi" not in cities and "Shusha" not in cities  # known names without places
+    log = (tool_env / "logs" / "agent.jsonl").read_text(encoding="utf-8").splitlines()[-1]
+    assert (json.loads(log)["tool"], json.loads(log)["status"]) == ("list_cities", "ok")
+
+
+def test_list_cities_with_an_empty_database_is_an_empty_list(tool_env: Path) -> None:
+    conn = connect(tool_env / "test.db")
+    with conn:
+        conn.execute("DELETE FROM places")
+    conn.close()
+
+    assert list_cities.invoke({}) == {"cities": []}
 
 
 # --- distance ------------------------------------------------------------------------------------
@@ -230,7 +255,7 @@ def test_update_trip_day_keeps_other_days_equal() -> None:
 def test_registry_exports_mcp_shaped_schemas() -> None:
     schemas = export_schemas()
     assert [s["name"] for s in schemas] == [t.name for t in ALL_TOOLS]
-    assert len(schemas) == 6
+    assert len(schemas) == 7
     assert all(s["description"] and s["inputSchema"]["type"] == "object" for s in schemas)
 
 

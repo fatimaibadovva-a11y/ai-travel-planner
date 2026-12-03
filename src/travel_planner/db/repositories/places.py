@@ -84,6 +84,17 @@ class PlaceRepository:
         ).fetchall()
         return {row["place_id"]: _row_to_place(row) for row in rows}
 
+    def count_by_city(self) -> dict[int, dict[str, int]]:
+        """``{city_id: {category: number of places}}`` for every city that has places."""
+        rows = self._conn.execute(
+            "SELECT city_id, category, count(*) AS n FROM places "
+            "GROUP BY city_id, category ORDER BY city_id, category"
+        )
+        counts: dict[int, dict[str, int]] = {}
+        for row in rows:
+            counts.setdefault(row["city_id"], {})[row["category"]] = row["n"]
+        return counts
+
     def search(
         self,
         city_id: int,
