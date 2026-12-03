@@ -64,5 +64,23 @@
     "name": "Göı Sahil Restoran",
     "name_az": "Göy Sahil Restoran",
     "reason": "typo in OSM name ('Göı Sahil Restoran')"
+  },
+  {
+    "city_id": 7,
+    "name": "River Side Hotel",
+    "name_az": "River Side Otel",
+    "reason": "phonetic spelling of the English name ('River Sayd Otel')"
+  },
+  {
+    "city_id": 6,
+    "name": "Fun World",
+    "name_az": "Fun World",
+    "reason": "English name repeated phonetically ('Fun World - Fan Vorld')"
+  },
+  {
+    "city_id": 15,
+    "name": "Sheraton Ismailly",
+    "name_az": "Sheraton İsmayıllı",
+    "reason": "phonetic spelling of the brand ('Şeraton İsmayıllı')"
   }
 ]

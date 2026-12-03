@@ -41,6 +41,9 @@ def test_every_city_has_enough_places_inside_its_bbox(db: sqlite3.Connection) ->
     by_name = {p.name: p.name_az for p in places}
     assert by_name["Palace of the Shirvanshahs"] == "Şirvanşahlar Sarayı"  # overridden
     assert by_name["Three Saints Church in Sheki Fortress"] == "Üç Müqəddəs Kilsə"  # overridden
+    assert by_name["River Side Hotel"] == "River Side Otel"  # phonetic spelling overridden
+    assert by_name["Fun World"] == "Fun World"
+    assert by_name["Sheraton Ismailly"] == "Sheraton İsmayıllı"
     assert by_name["Maiden Tower"] == "Qız Qalası"  # straight from OSM name:az
 
 
