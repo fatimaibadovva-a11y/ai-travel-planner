@@ -118,6 +118,25 @@ docs/                       design, evaluation report, prompt changelog, progres
 `run_eval.py` writes the git commit into every result row and refuses to run with uncommitted changes
 (use `--allow-dirty` to override). `eval/report.py` warns when its runs come from different commits.
 
+### MCP server (optional)
+
+The six tools in `tools/registry.py` are also available over the Model Context Protocol (stdio):
+
+```bash
+pip install -e ".[mcp]"
+python -m travel_planner.mcp_server
+```
+
+Example client configuration (run `init_db.py` and `seed_db.py` first; `cwd` is the project folder):
+
+```json
+{"mcpServers": {"travel-planner": {"command": ".venv/bin/python",
+  "args": ["-m", "travel_planner.mcp_server"], "cwd": "/path/to/the/project"}}}
+```
+
+The server adds no logic: every call goes to the same tool as in the agent, with the same validation, JSONL log
+line and `ToolError` results. The Streamlit app and the agent do not use it.
+
 ## Cities
 
 A trip can be planned in **Baku, Sheki, Gabala, Ganja, Shamakhi, Quba, Qusar, Zaqatala, Ismayilli, Sumgait,

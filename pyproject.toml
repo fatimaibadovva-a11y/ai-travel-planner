@@ -28,6 +28,9 @@ dev = [
     "respx>=0.21",
     "ruff>=0.5",
 ]
+mcp = [
+    "mcp>=1.10,<2",
+]
 
 [tool.setuptools.packages.find]
 where = ["src"]
