@@ -6,6 +6,7 @@ parse_request (LLM, structured)
    ├─ intent=other ───────────► final
    └─ intent=plan ► planner ⇄ tools (get_weather, search_places, distance)
                     ► finalize_plan (structured TripPlan; unknown place_ids rejected)
+                    ► improve_plan (code: indoor places on bad-weather days)
                     ► compute (code: estimate_cost, validate_budget)
                     ├─ over budget and fix_round < MAX ► fixer (code + search_places) ► compute
                     └─ else ► final (LLM writes the answer from structured data)
@@ -44,7 +45,12 @@ from pydantic import BaseModel, Field, ValidationError
 from travel_planner.agent.limits import Limits, load_limits
 from travel_planner.agent.llm import structured_output_kwargs
 from travel_planner.agent.prompts import PROMPT_VERSION, get_parse_prompt, get_system_prompt
-from travel_planner.agent.schedule import build_schedule, hotel_price
+from travel_planner.agent.schedule import (
+    build_schedule,
+    hotel_price,
+    outdoor_attractions,
+    weather_issues,
+)
 from travel_planner.agent.state import AgentState, TripInfo
 from travel_planner.db.repositories import PlaceRepository
 from travel_planner.domain import DayPlan, Place, PlanItem, TimeSlot, TripPlan
@@ -342,6 +348,7 @@ def build_graph(  # noqa: C901 - one closure per node keeps the wiring readable 
             "fix_round": 0,
             "fix_exhausted": False,
             "fix_log": [],
+            "weather_log": [],
             "errors": [],
             "limit_reached": False,
             "final_answer": None,
@@ -494,6 +501,48 @@ def build_graph(  # noqa: C901 - one closure per node keeps the wiring readable 
             return update
         update["plan"] = plan.model_dump(mode="json")
         return update
+
+    def improve_plan(state: AgentState) -> dict[str, Any]:
+        """Swap outdoor attractions on bad-weather days for unused indoor ones of the same city."""
+        language = _use_request_language(state)
+        trip, plan = _trip(state), _plan(state)
+        places = _load_places(plan.place_ids())
+        bad_days = _bad_weather_days(state, plan)
+        outdoor = [
+            place
+            for day in plan.days
+            if day.day_number in bad_days
+            for place in outdoor_attractions(day, places)
+        ]
+        if not outdoor:
+            return {}
+        result = search_places.invoke(
+            {
+                "city": trip.city,
+                "category": "attraction",
+                "indoor_outdoor": "indoor",
+                "limit": 50,
+            }
+        )
+        # Fully indoor places first, then "mixed" ones; cheapest first within each group.
+        candidates = sorted(
+            (p for p in result.get("places", []) if p["place_id"] not in plan.place_ids()),
+            key=lambda p: p["indoor_outdoor"] != "indoor",
+        )
+        changes: list[str] = []
+        allowed = set(state.get("allowed_place_ids", []))
+        for current, new in zip(
+            outdoor, candidates, strict=False
+        ):  # the rest stays, with a warning
+            plan = _swap_place(plan, current.place_id, new["place_id"])
+            allowed.add(new["place_id"])
+            changes.append(f"attraction: {current.display_name(language)} → {new['name']}")
+        return {
+            "plan": plan.model_dump(mode="json"),
+            "weather_log": changes,
+            "allowed_place_ids": sorted(allowed),
+            "tool_calls": state.get("tool_calls", 0) + 1,
+        }
 
     def compute(state: AgentState) -> dict[str, Any]:
         _use_request_language(state)
@@ -695,7 +744,8 @@ def build_graph(  # noqa: C901 - one closure per node keeps the wiring readable 
                 "own line (time, name, price; travel legs too), then day_total. Copy times, names "
                 "and prices exactly and never add descriptions of places. Give the hotel with its "
                 "price, the trip total and the budget result, and repeat schedule_warnings if "
-                "there are any. Say that prices are sample estimates. If the budget is exceeded, "
+                "there are any; weather_log lists places swapped because of bad weather, mention "
+                "them. Say that prices are sample estimates. If the budget is exceeded, "
                 "explain why and suggest a bigger budget, fewer days or cheaper options. If "
                 "intent is 'other', explain what you can and cannot do.\n\nDATA (JSON):\n"
                 + json.dumps(data, ensure_ascii=False, default=str)
@@ -729,7 +779,7 @@ def build_graph(  # noqa: C901 - one closure per node keeps the wiring readable 
 
     def after_finalize(state: AgentState) -> str:
         if state.get("plan"):
-            return "compute"
+            return "improve_plan"
         return "final" if state.get("errors") else "planner"
 
     def after_compute(state: AgentState) -> str:
@@ -765,6 +815,7 @@ def build_graph(  # noqa: C901 - one closure per node keeps the wiring readable 
         ("planner", planner),
         ("tools", tools),
         ("finalize_plan", finalize_plan),
+        ("improve_plan", improve_plan),
         ("compute", compute),
         ("fixer", fixer),
         ("update_day", update_day),
@@ -782,7 +833,10 @@ def build_graph(  # noqa: C901 - one closure per node keeps the wiring readable 
         "planner", after_planner, ["limit_reached", "tools", "finalize_plan"]
     )
     graph.add_conditional_edges("tools", after_tools, ["limit_reached", "planner"])
-    graph.add_conditional_edges("finalize_plan", after_finalize, ["compute", "final", "planner"])
+    graph.add_conditional_edges(
+        "finalize_plan", after_finalize, ["improve_plan", "final", "planner"]
+    )
+    graph.add_edge("improve_plan", "compute")
     graph.add_conditional_edges("compute", after_compute, ["fixer", "final"])
     graph.add_conditional_edges("fixer", after_fixer, ["limit_reached", "final", "compute"])
     graph.add_conditional_edges("update_day", after_update_day, ["approve", "final"])
@@ -808,14 +862,14 @@ def describe_state(state: AgentState) -> dict[str, Any]:
 
         trip = TripInfo.model_validate(state.get("trip") or {})
         hotel = places[plan.hotel_place_id] if plan.hotel_place_id and plan.nights else None
+        issues = weather_issues(plan, places, _bad_weather_days(state, plan), language)
         if state.get("cost"):
             cost = CostEstimate.model_validate(state["cost"])
             travelers = trip.travelers or 1
-            days, issues = build_schedule(
+            days, time_issues = build_schedule(
                 plan, places, travelers, cost, state.get("weather"), language
             )
-            if issues:
-                data["schedule_warnings"] = [issue.message for issue in issues]
+            issues += time_issues
             price = hotel_price(hotel, travelers, cost.currency, language) if hotel else ""
         else:  # the cost could not be computed (see errors): places only, no times or prices
             price = ""
@@ -834,6 +888,8 @@ def describe_state(state: AgentState) -> dict[str, Any]:
                 }
                 for day in plan.days
             ]
+        if issues:
+            data["schedule_warnings"] = [issue.message for issue in issues]
         data["plan"] = {
             "hotel": {"name": hotel.display_name(language), "price": price} if hotel else None,
             "days": days,
@@ -841,6 +897,8 @@ def describe_state(state: AgentState) -> dict[str, Any]:
     for key in ("weather", "cost", "budget_check", "fix_round", "fix_log", "update_approved"):
         if state.get(key) is not None:
             data[key] = state.get(key)
+    if state.get("weather_log"):
+        data["weather_log"] = state["weather_log"]
     if "cost" in data:  # the per-day numbers are already in plan.days
         data["cost"] = {k: v for k, v in data["cost"].items() if k != "days"}
     return data

@@ -69,6 +69,7 @@ TEXTS: dict[str, dict[str, Any]] = {
         "budget": "Büdcə",
         "left": "Qalır",
         "over": "Büdcəni aşır",
+        "weather_swaps": "Pis hava üçün dəyişdirilən yerlər: {n}",
         "fixes": "Büdcə düzəlişi: {n} raund",
         "columns": {
             "time": "vaxt",
@@ -104,6 +105,7 @@ TEXTS: dict[str, dict[str, Any]] = {
             "parse_request": "📝 Sorğu təhlil edilir",
             "ask_user": "❓ Çatışmayan məlumat soruşulur",
             "finalize_plan": "🗺️ Gün-gün plan qurulur",
+            "improve_plan": "🧭 Plan havaya uyğunlaşdırılır",
             "compute": "💰 Xərclər hesablanır və büdcə yoxlanır",
             "fixer": "🔁 Büdcə düzəlişi: daha ucuz yerlər seçilir",
             "update_day": "✏️ Yeni gün hazırlanır",
@@ -167,6 +169,7 @@ TEXTS: dict[str, dict[str, Any]] = {
         "budget": "Budget",
         "left": "Remaining",
         "over": "Over budget",
+        "weather_swaps": "Places swapped because of bad weather: {n}",
         "fixes": "Budget fixes: {n} round(s)",
         "columns": {
             "time": "time",
@@ -202,6 +205,7 @@ TEXTS: dict[str, dict[str, Any]] = {
             "parse_request": "📝 Reading the request",
             "ask_user": "❓ Asking for missing details",
             "finalize_plan": "🗺️ Building the day-by-day plan",
+            "improve_plan": "🧭 Fitting the plan to the weather",
             "compute": "💰 Calculating costs and checking the budget",
             "fixer": "🔁 Budget fix: choosing cheaper places",
             "update_day": "✏️ Preparing the new day",
@@ -375,6 +379,9 @@ def show_plan(data: dict[str, Any], lang: str) -> None:
                 st.markdown(f"**{t['day_total']}: {day['day_total']}**")
     for warning in data.get("schedule_warnings", []):
         st.warning(warning)
+    if swaps := data.get("weather_log"):
+        with st.expander(t["weather_swaps"].format(n=len(swaps))):
+            st.write("\n".join(f"- {translate_prefix(line, t['categories'])}" for line in swaps))
     if weather:
         st.caption(
             t["weather_source"].format(

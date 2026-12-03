@@ -9,7 +9,15 @@ from datetime import date, timedelta
 from decimal import Decimal
 from typing import Any
 
-from travel_planner.domain import Place, Severity, TimeSlot, TripPlan, ValidationIssue
+from travel_planner.domain import (
+    DayPlan,
+    IndoorOutdoor,
+    Place,
+    Severity,
+    TimeSlot,
+    TripPlan,
+    ValidationIssue,
+)
 from travel_planner.tools.cost import CostEstimate, group_price, hotel_rooms
 
 DAY_START = 9 * 60 + 30
@@ -27,6 +35,7 @@ TEXT = {
         "other_meals": "Digər yeməklər (cədvəldən kənar): {n}",
         "temp": "maks. {max}° / min. {min}°",
         "no_forecast": "hava proqnozu yoxdur",
+        "outdoor": "Gün {n}: pis hava gözlənilir, amma bu yerlər açıq havadadır: {names}.",
         "late": "Gün {n} saat 22:00-dan sonra bitir ({end}).",
     },
     "en": {
@@ -38,6 +47,7 @@ TEXT = {
         "other_meals": "Other meals (not scheduled): {n}",
         "temp": "max {max}° / min {min}°",
         "no_forecast": "no weather forecast",
+        "outdoor": "Day {n}: bad weather is expected, but these places are outdoors: {names}.",
         "late": "Day {n} ends after 22:00 ({end}).",
     },
 }
@@ -206,6 +216,35 @@ def build_schedule(
             }
         )
     return days, issues
+
+
+def outdoor_attractions(day: DayPlan, places: Mapping[int, Place]) -> list[Place]:
+    return [
+        places[i.place_id]
+        for i in day.ordered_items
+        if places[i.place_id].category == "attraction"
+        and places[i.place_id].indoor_outdoor is IndoorOutdoor.OUTDOOR
+    ]
+
+
+def weather_issues(
+    plan: TripPlan, places: Mapping[int, Place], bad_days: set[int], language: str
+) -> list[ValidationIssue]:
+    """A warning for every bad-weather day that still has outdoor attractions."""
+    issues = []
+    for day in plan.days:
+        outdoor = outdoor_attractions(day, places) if day.day_number in bad_days else []
+        if outdoor:
+            names = ", ".join(p.display_name(language) for p in outdoor)
+            issues.append(
+                ValidationIssue(
+                    code="outdoor_in_bad_weather",
+                    message=TEXT[language]["outdoor"].format(n=day.day_number, names=names),
+                    severity=Severity.WARNING,
+                    day_number=day.day_number,
+                )
+            )
+    return issues
 
 
 def day_header(day_date: date, forecast: Mapping[str, Any] | None, language: str) -> str:

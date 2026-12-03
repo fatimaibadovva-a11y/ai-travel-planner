@@ -124,6 +124,8 @@ def _run(graph_input: Any, thread_id: str, model_key: str) -> Iterator[dict[str,
 
 def _tool_names(node: str, update: dict[str, Any] | None) -> list[str]:
     names: list[str] = list(NODE_TOOLS.get(node, []))
+    if node == "improve_plan" and (update or {}).get("tool_calls"):  # only if it had to search
+        names.append("search_places")
     for message in (update or {}).get("messages", []):
         if isinstance(message, AIMessage):
             names += [call["name"] for call in message.tool_calls]
