@@ -72,6 +72,22 @@ def metrics(records: list[Record], expected_tools: dict[str, list[str]]) -> dict
     }
 
 
+def commit_label(records: list[Record]) -> str:
+    """Commit of a run, e.g. "ab12cd3" or "ab12cd3 (dirty)"; older runs have no commit."""
+    commit = records[0].get("git_commit", "unknown")
+    return f"{commit} (dirty)" if records[0].get("dirty") else commit
+
+
+def commit_warning(runs: dict[tuple[str, str], list[Record]]) -> str:
+    commits = sorted({commit_label(records) for records in runs.values()})
+    if len(commits) <= 1:
+        return ""
+    return (
+        "\n\n**Warning:** these runs come from different code versions "
+        f"({', '.join(commits)}), so their numbers are not strictly comparable."
+    )
+
+
 def _in_order(expected: list[str], actual: list[str]) -> bool:
     remaining = iter(actual)
     return all(any(name == tool for tool in remaining) for name in expected)
@@ -218,9 +234,9 @@ def main() -> int:
 
     chart(overall)
     sources = "\n".join(
-        f"- {model} · {prompt}: `{records[0]['run_id']}.jsonl`"
+        f"- {model} · {prompt}: `{records[0]['run_id']}.jsonl`, commit {commit_label(records)}"
         for (model, prompt), records in sorted(runs.items())
-    )
+    ) + commit_warning(runs)
     REPORT.write_text(
         TEMPLATE.format(
             overall=table(overall),

@@ -15,6 +15,7 @@ import json
 import math
 import os
 import re
+import subprocess
 import sys
 import tempfile
 import time
@@ -597,13 +598,43 @@ def load_prices(path: Path = PRICES_PATH) -> dict[str, dict[str, float]]:
     return yaml.safe_load(path.read_text(encoding="utf-8")) or {}
 
 
+# Written by the eval itself, so they do not make the code "dirty" (tomorrow's second model run
+# must not be refused because of the first run's results).
+GENERATED = ("eval/results", "docs/evaluation_report.md", "docs/evaluation_chart.html")
+
+
+def git_state(root: Path = Path(__file__).parents[1]) -> tuple[str, bool]:
+    """(short commit hash, dirty) of the code being evaluated; new untracked files count too."""
+
+    def git(*args: str) -> str:
+        return subprocess.run(
+            ["git", *args], cwd=root, capture_output=True, text=True, check=True
+        ).stdout.strip()
+
+    excluded = [f":(exclude){path}" for path in GENERATED]
+    return git("rev-parse", "--short", "HEAD"), bool(
+        git("status", "--porcelain", "--", ".", *excluded)
+    )
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Run the evaluation cases against one model.")
     parser.add_argument("--model", default="MODEL_CLAUDE", help="model key from .env")
     parser.add_argument("--prompt-version", default=PROMPT_VERSION)
     parser.add_argument("--cases", help="e.g. 1-10, 3,5 or case ids (default: all)")
+    parser.add_argument(
+        "--allow-dirty", action="store_true", help="run although there are uncommitted changes"
+    )
     args = parser.parse_args(argv)
 
+    git_commit, dirty = git_state()
+    if dirty and not args.allow_dirty:
+        print(
+            "error: the working tree has uncommitted changes, so the results could not be traced "
+            "to a commit. Commit first, or use --allow-dirty.",
+            file=sys.stderr,
+        )
+        return 2
     load_settings()  # load .env
     cases = select_cases(load_cases(), args.cases)
     provider, model_name = model_spec(args.model)
@@ -614,7 +645,8 @@ def main(argv: list[str] | None = None) -> int:
     prices = load_prices()
 
     print(
-        f"run {run_id}: {len(cases)} cases, {provider}:{model_name}, prompt {args.prompt_version}"
+        f"run {run_id}: {len(cases)} cases, {provider}:{model_name}, prompt {args.prompt_version}, "
+        f"commit {git_commit}{' (dirty)' if dirty else ''}"
     )
     passed = 0
     with out_path.open("w", encoding="utf-8") as out:
@@ -625,6 +657,8 @@ def main(argv: list[str] | None = None) -> int:
                 "model": args.model,
                 "model_name": model_name,
                 "prompt_version": args.prompt_version,
+                "git_commit": git_commit,
+                "dirty": dirty,
                 **record,
             }
             out.write(json.dumps(record, ensure_ascii=False, default=str) + "\n")
