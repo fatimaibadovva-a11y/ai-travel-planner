@@ -91,6 +91,12 @@ def test_override_for_unknown_place_is_reported_and_nothing_is_written(
         ("Guba", "Quba"),
         ("Lənkəran", "Lankaran"),
         ("Lankaran", "Lankaran"),
+        ("Şuşa", "Shusha"),
+        ("Shusha", "Shusha"),
+        ("Qusar", "Qusar"),
+        ("Gusar", "Qusar"),
+        ("Zaqatala", "Zaqatala"),
+        ("Zagatala", "Zaqatala"),
     ],
 )
 def test_added_cities_are_found_by_their_az_and_en_names(

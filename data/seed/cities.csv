@@ -4,6 +4,9 @@ city_id,country_code,name,name_az,lat,lon,timezone,bbox_min_lat,bbox_max_lat,bbo
 3,AZ,Gabala,Qəbələ,40.9785932,47.8489094,Asia/Baku,40.6660786,41.2219088,47.5453249,48.0740841,244311735,3764572,OpenStreetMap contributors (ODbL) via Overpass API,2026-11-30
 4,GE,Tbilisi,Tiflis,41.6934591,44.8014495,Asia/Tbilisi,41.6177901,41.8438777,44.5962016,45.0172908,1614277087,1996871,OpenStreetMap contributors (ODbL) via Overpass API,2026-11-30
 5,AZ,Ganja,Gəncə,40.6798083,46.3597178,Asia/Baku,40.6079434,40.7516732,46.2649548,46.4544808,183345861,,OpenStreetMap contributors (ODbL) via Overpass API,2026-12-03
+10,AZ,Shusha,Şuşa,39.7632567,46.7511501,Asia/Baku,39.7273243,39.7991891,46.7044053,46.7978949,210333762,,OpenStreetMap contributors (ODbL) via Overpass API,2026-12-03
 11,AZ,Lankaran,Lənkəran,38.7537311,48.8539286,Asia/Baku,38.6998324,38.8076298,48.7848139,48.9230433,231540379,,OpenStreetMap contributors (ODbL) via Overpass API,2026-12-03
 14,AZ,Shamakhi,Şamaxı,40.6341208,48.6383419,Asia/Baku,40.5892052,40.6790364,48.5791555,48.6975283,226791840,,OpenStreetMap contributors (ODbL) via Overpass API,2026-12-03
 16,AZ,Quba,Quba,41.3615456,48.5142385,Asia/Baku,41.3076469,41.4154443,48.4424267,48.5860503,244311432,,OpenStreetMap contributors (ODbL) via Overpass API,2026-12-03
+17,AZ,Qusar,Qusar,41.4303387,48.4327339,Asia/Baku,41.37644,41.4842374,48.3608461,48.5046217,244315387,,OpenStreetMap contributors (ODbL) via Overpass API,2026-12-03
+18,AZ,Zaqatala,Zaqatala,41.6307469,46.6435449,Asia/Baku,41.5858313,41.6756625,46.5834525,46.7036373,244311324,,OpenStreetMap contributors (ODbL) via Overpass API,2026-12-03

@@ -46,5 +46,17 @@
     "name": "Heydər Əliyev Parkı",
     "name_az": "Heydər Əliyev Parkı",
     "reason": "typo in OSM name:az ('Heydər Əliev Park-kompleksi')"
+  },
+  {
+    "city_id": 18,
+    "name": "Ancient Georgian Church",
+    "name_az": "Köhnə Gürcü Kilsəsi",
+    "reason": "OSM name has the city appended ('Köhnə Gürcü Kilsəsi Zaqatala')"
+  },
+  {
+    "city_id": 18,
+    "name": "Tarıx Muzeyi",
+    "name_az": "Tarix Muzeyi",
+    "reason": "typo in OSM name ('Tarıx Muzeyi')"
   }
 ]

@@ -28,6 +28,10 @@ city_id,alias,language,source
 5,Гянджа,ru,OpenStreetMap contributors (ODbL) via Overpass API
 5,Gence,tr,OpenStreetMap contributors (ODbL) via Overpass API
 5,Gandja,en,manual spelling
+10,Şuşa,,OpenStreetMap contributors (ODbL) via Overpass API
+10,Shusha,en,OpenStreetMap contributors (ODbL) via Overpass API
+10,Шуша,ru,OpenStreetMap contributors (ODbL) via Overpass API
+10,Susa,az,manual spelling
 11,Lənkəran,,OpenStreetMap contributors (ODbL) via Overpass API
 11,Lankaran,en,OpenStreetMap contributors (ODbL) via Overpass API
 11,Ленкаран,ru,OpenStreetMap contributors (ODbL) via Overpass API
@@ -44,3 +48,11 @@ city_id,alias,language,source
 16,Guba,en,OpenStreetMap contributors (ODbL) via Overpass API
 16,Губа,ru,OpenStreetMap contributors (ODbL) via Overpass API
 16,Kuba,tr,OpenStreetMap contributors (ODbL) via Overpass API
+17,Qusar,,OpenStreetMap contributors (ODbL) via Overpass API
+17,Gusar,en,OpenStreetMap contributors (ODbL) via Overpass API
+17,Гусар,ru,OpenStreetMap contributors (ODbL) via Overpass API
+17,Kusar,tr,OpenStreetMap contributors (ODbL) via Overpass API
+18,Zaqatala,,OpenStreetMap contributors (ODbL) via Overpass API
+18,Загатала,ru,OpenStreetMap contributors (ODbL) via Overpass API
+18,Zagatala,en,manual spelling
+18,Zakatala,en,manual spelling
