@@ -112,6 +112,7 @@ SKIP_NAMES = {
     "Meysəri Dairəsi": "roundabout",
     "Dəyirman dairəsi": "roundabout",
     "Qırmızı Qəsəbə Dairəsi": "roundabout",
+    "Kəpənək dairəsi": "roundabout",
     "Quba Giriş": "town entrance sign",
     "Qala Türməsi": "prison building",
     "Ləzzət Restoran Car": "restaurant tagged as lodging",

@@ -6,7 +6,7 @@ real data, and keeps it within the budget.
 > *"3 günlük Qəbələ səfəri, 2 nəfər, 400 AZN"* · *"2 days in Baku from tomorrow for 2 people, 900 AZN"*
 
 - **Real weather** from Open-Meteo, with source and fetch time; days beyond the 16-day forecast are named.
-- **Places from our database** (54 hotels, restaurants and sights in Baku, Sheki and Gabala; names and
+- **Places from our database** (hotels, restaurants and sights in 15 cities, see [Cities](#cities); names and
   coordinates from OpenStreetMap). The plan can only use places the search tool returned.
 - **Distances from OSRM** (road distance); if OSRM is down, a straight-line estimate labelled as approximate.
 - **All maths in Python**: accommodation, meals, activities, transport, total and the budget check.
@@ -115,9 +115,24 @@ eval/                       test_cases.yaml, run_eval.py, report.py, results/
 docs/                       design, evaluation report, prompt changelog, progress log
 ```
 
+## Cities
+
+A trip can be planned in **Baku, Sheki, Gabala, Ganja, Shamakhi, Quba, Qusar, Zaqatala, Ismayilli, Sumgait,
+Mingachevir, Naftalan, Goygol, Astara and Nakhchivan**. Azerbaijani and English spellings both work (Quba /
+Guba, Gəncə / Ganja …). Lankaran, Shusha, Masally and Tbilisi are known by name but have no places yet, so
+the agent says so and lists the cities it can plan for.
+
+Place names and coordinates: © OpenStreetMap contributors, [ODbL](https://www.openstreetmap.org/copyright),
+read through the Overpass API. **Prices are sample estimates**, not real prices. To rebuild the data:
+
+```bash
+python scripts/fetch_city_osm.py     # raw OSM data → data/raw/ (git-ignored)
+python scripts/build_city_places.py  # → data/seed/ (same raw data, same output)
+```
+
 ## Limitations
 
-- **Sample data**: 3 cities, 54 places; prices are estimates (not live) and are labelled as such.
+- **Sample data**: 15 cities, about 260 places; prices are estimates (not live) and are labelled as such.
 - **One currency**: the budget is checked in AZN; other currencies are not converted.
 - **Public services**: the OSRM demo server has no uptime guarantee (the agent falls back to a labelled
   estimate); Open-Meteo forecasts cover 16 days.

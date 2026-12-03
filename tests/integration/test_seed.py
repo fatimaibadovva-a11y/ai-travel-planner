@@ -101,6 +101,12 @@ def test_override_for_unknown_place_is_reported_and_nothing_is_written(
         ("Mingəçevir", "Mingachevir"),
         ("Goygol", "Goygol"),
         ("Masallı", "Masally"),
+        ("İsmayıllı", "Ismayilli"),
+        ("ismayıllı", "Ismayilli"),
+        ("Ismayilli", "Ismayilli"),
+        ("Naxçıvan", "Nakhchivan"),
+        ("NAXÇIVAN", "Nakhchivan"),
+        ("Nakhchivan", "Nakhchivan"),
     ],
 )
 def test_added_cities_are_found_by_their_az_and_en_names(

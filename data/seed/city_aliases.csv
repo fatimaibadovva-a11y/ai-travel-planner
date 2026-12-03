@@ -67,6 +67,10 @@ city_id,alias,language,source
 14,Şamaxi,az,manual spelling
 14,Shemakha,en,manual spelling
 14,Shamakha,en,manual spelling
+15,İsmayıllı,,OpenStreetMap contributors (ODbL) via Overpass API
+15,Ismailli,en,OpenStreetMap contributors (ODbL) via Overpass API
+15,Исмаиллы,ru,OpenStreetMap contributors (ODbL) via Overpass API
+15,Ismayilli,az,manual spelling
 16,Quba,,OpenStreetMap contributors (ODbL) via Overpass API
 16,Guba,en,OpenStreetMap contributors (ODbL) via Overpass API
 16,Губа,ru,OpenStreetMap contributors (ODbL) via Overpass API
@@ -79,3 +83,11 @@ city_id,alias,language,source
 18,Загатала,ru,OpenStreetMap contributors (ODbL) via Overpass API
 18,Zagatala,en,manual spelling
 18,Zakatala,en,manual spelling
+19,Naxçıvan,,OpenStreetMap contributors (ODbL) via Overpass API
+19,Nakhchivan,en,OpenStreetMap contributors (ODbL) via Overpass API
+19,Нахичевань,ru,OpenStreetMap contributors (ODbL) via Overpass API
+19,Nahçıvan,tr,OpenStreetMap contributors (ODbL) via Overpass API
+19,Naxcivan,az,manual spelling
+19,Naxçivan,az,manual spelling
+19,Nakhichevan,en,manual spelling
+19,Nakhchevan,en,manual spelling

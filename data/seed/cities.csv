@@ -13,6 +13,8 @@ city_id,country_code,name,name_az,lat,lon,timezone,bbox_min_lat,bbox_max_lat,bbo
 12,AZ,Astara,Astara,38.4530541,48.8746961,Asia/Baku,38.4081385,38.4979697,48.8173413,48.9320509,3710920196,,OpenStreetMap contributors (ODbL) via Overpass API,2026-12-03
 13,AZ,Masally,Masallı,39.0322111,48.6721093,Asia/Baku,38.9872955,39.0771267,48.6142874,48.7299312,231418623,,OpenStreetMap contributors (ODbL) via Overpass API,2026-12-03
 14,AZ,Shamakhi,Şamaxı,40.6341208,48.6383419,Asia/Baku,40.5892052,40.6790364,48.5791555,48.6975283,226791840,,OpenStreetMap contributors (ODbL) via Overpass API,2026-12-03
+15,AZ,Ismayilli,İsmayıllı,40.7879263,48.1482869,Asia/Baku,40.7340276,40.841825,48.077099,48.2194748,275612382,,OpenStreetMap contributors (ODbL) via Overpass API,2026-12-03
 16,AZ,Quba,Quba,41.3615456,48.5142385,Asia/Baku,41.3076469,41.4154443,48.4424267,48.5860503,244311432,,OpenStreetMap contributors (ODbL) via Overpass API,2026-12-03
 17,AZ,Qusar,Qusar,41.4303387,48.4327339,Asia/Baku,41.37644,41.4842374,48.3608461,48.5046217,244315387,,OpenStreetMap contributors (ODbL) via Overpass API,2026-12-03
 18,AZ,Zaqatala,Zaqatala,41.6307469,46.6435449,Asia/Baku,41.5858313,41.6756625,46.5834525,46.7036373,244311324,,OpenStreetMap contributors (ODbL) via Overpass API,2026-12-03
+19,AZ,Nakhchivan,Naxçıvan,39.217497,45.4069671,Asia/Baku,39.1546152,39.2803788,45.3258033,45.4881309,171513871,,OpenStreetMap contributors (ODbL) via Overpass API,2026-12-03
