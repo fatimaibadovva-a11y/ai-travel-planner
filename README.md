@@ -162,11 +162,16 @@ ALLOWED_MODELS = ""             # e.g. "MODEL_CLAUDE"; then also set MODEL_CLAUD
 ```
 
 Every other key of `.env.example` is optional here because it has a default in `config.py`. Dependencies come from
-`requirements.txt` (runtime only, no dev tools). On the first start the app creates and seeds the database.
+`requirements.txt` (runtime only, no dev tools), with exact versions from `constraints.txt`. After a change in either
+file or in the secrets, reboot the app. On the first start the app creates and seeds the database.
 
 **Cost protection.** The password, the request limit and the cheap default model only slow misuse down: a page reload
 starts a new session with a new limit. **Set a spend or credit limit on every provider key in the provider's console**
 and use a separate key for the demo.
+
+**Errors.** The message ends with a short code: `(LLM 401)` wrong or missing API key, `(LLM 402)` no credits,
+`(LLM 429)` rate limit, `(LLM)` other model problem, `(DB)` database, `(APP)` anything else. The full traceback, with keys
+masked, is in the app's log (**Manage app** in the lower right corner, for the owner).
 
 **Sleep.** An app without traffic for 12 hours goes to sleep; a visitor wakes it with "Yes, get this app back up!".
 Open it shortly before a presentation. After a push that changes `data/seed/`, reboot the app, because an existing

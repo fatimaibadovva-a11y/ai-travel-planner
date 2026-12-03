@@ -8,6 +8,11 @@ Use ``final_result(events)`` when only the result is needed.
 """
 
 import hmac
+import logging
+import os
+import re
+import sqlite3
+import traceback
 import uuid
 from collections.abc import Iterator
 from functools import lru_cache
@@ -50,16 +55,61 @@ ERROR_TEXT = {
 }
 
 
-@lru_cache(maxsize=8)
+logger = logging.getLogger(__name__)
+_KEY_PATTERN = re.compile(r"\b(sk|gsk)[-_][\w-]{6,}")
+_LLM_MODULES = ("openai", "anthropic", "langchain", "httpx")
+
+
 def get_graph(
     model_key: str = DEFAULT_MODEL_KEY, prompt_version: str = PROMPT_VERSION
 ) -> CompiledStateGraph:
+    """The graph for a model, rebuilt when its settings change.
+
+    Streamlit applies edited secrets without a restart. A graph cached only by model key would keep
+    the old API key until the next reboot (401 for that model, while other models work).
+    """
+    model_spec(model_key)  # loads .env and fails early with a clear message
+    config = tuple(
+        sorted((k, v) for k, v in os.environ.items() if k.endswith("_API_KEY") or k in MODEL_KEYS)
+    )
+    return _build_graph(model_key, prompt_version, hash(config))
+
+
+@lru_cache(maxsize=8)
+def _build_graph(model_key: str, prompt_version: str, config_hash: int) -> CompiledStateGraph:
     settings = load_settings()
     return build_graph(
         get_llm(model_key),
         sqlite_checkpointer(settings.checkpoint_db_path),
         prompt_version=prompt_version,
     )
+
+
+def mask_secrets(text: str) -> str:
+    """Remove API keys (and the demo password) from text that goes to a log."""
+    for name, value in os.environ.items():
+        if (name.endswith("_API_KEY") or name == "DEMO_PASSWORD") and len(value) >= 4:
+            text = text.replace(value, "***")
+    return _KEY_PATTERN.sub("***", text)
+
+
+def error_code(exc: BaseException) -> str:
+    """Short code for the UI, without details: "DB", "LLM", "LLM 401" (HTTP status) or "APP"."""
+    if isinstance(exc, sqlite3.Error):
+        return "DB"
+    if isinstance(exc, LLMConfigError) or type(exc).__module__.startswith(_LLM_MODULES):
+        status = getattr(exc, "status_code", None)
+        return f"LLM {status}" if isinstance(status, int) else "LLM"
+    return "APP"
+
+
+def _report(run_id: str, thread_id: str, exc: Exception) -> str:
+    """Log the masked traceback to stderr (Streamlit Cloud logs) and JSONL; return the UI code."""
+    code = error_code(exc)
+    trace = mask_secrets("".join(traceback.format_exception(exc)))
+    logger.error("run %s failed (%s)\n%s", run_id, code, trace)
+    log_event(run_id, "graph", {"thread_id": thread_id}, 0, "error", mask_secrets(repr(exc))[:500])
+    return code
 
 
 def plan_trip(
@@ -129,10 +179,15 @@ def final_result(events: Iterator[dict[str, Any]]) -> dict[str, Any]:
 
 def _run(graph_input: Any, thread_id: str, model_key: str) -> Iterator[dict[str, Any]]:
     run_id = uuid.uuid4().hex[:12]
+    try:
+        graph = get_graph(model_key)
+    except Exception as exc:  # e.g. a missing API key: there is no graph and no state to read
+        yield {"type": "result", "result": _no_graph(thread_id, run_id, exc)}
+        return
     token = current_run_id.set(run_id)
-    graph = get_graph(model_key)
     config = graph_config(thread_id)
     failure: Status | None = None
+    code = ""
     try:
         for chunk in graph.stream(graph_input, config, stream_mode="updates"):
             for node, update in chunk.items():
@@ -143,12 +198,25 @@ def _run(graph_input: Any, thread_id: str, model_key: str) -> Iterator[dict[str,
     except GraphRecursionError:
         failure = "limit"
         log_event(run_id, "graph", {"thread_id": thread_id}, 0, "error", "recursion limit reached")
-    except Exception as exc:  # the UI must always get a result; details go to the JSONL log
+    except Exception as exc:  # the UI must always get a result; details go to the logs
         failure = "error"
-        log_event(run_id, "graph", {"thread_id": thread_id}, 0, "error", repr(exc)[:500])
+        code = _report(run_id, thread_id, exc)
     finally:
         current_run_id.reset(token)
-    yield {"type": "result", "result": _result(graph, config, thread_id, run_id, failure)}
+    yield {"type": "result", "result": _result(graph, config, thread_id, run_id, failure, code)}
+
+
+def _no_graph(thread_id: str, run_id: str, exc: Exception) -> dict[str, Any]:
+    code = _report(run_id, thread_id, exc)
+    return {
+        "status": "error",
+        "answer": f"{ERROR_TEXT['az']} · {ERROR_TEXT['en']} ({code})",  # language not known yet
+        "language": "az",
+        "thread_id": thread_id,
+        "run_id": run_id,
+        "pending_approval": None,
+        "data": {},
+    }
 
 
 def _tool_names(node: str, update: dict[str, Any] | None) -> list[str]:
@@ -169,6 +237,7 @@ def _result(
     thread_id: str,
     run_id: str,
     failure: Status | None,
+    code: str = "",
 ) -> dict[str, Any]:
     snapshot = graph.get_state(config)  # type: ignore[arg-type]
     values: dict[str, Any] = dict(snapshot.values or {})
@@ -180,7 +249,7 @@ def _result(
     if failure == "limit" or (failure is None and values.get("limit_reached")):
         status, answer = "limit", answer or LIMIT_TEXT[language]
     elif failure == "error":
-        status, answer = "error", ERROR_TEXT[language]
+        status, answer = "error", f"{ERROR_TEXT[language]} ({code})"
     elif interrupts:
         status = "needs_approval"
     elif values.get("intent") == "plan" and values.get("missing_fields"):

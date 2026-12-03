@@ -1,3 +1,5 @@
-# Streamlit Community Cloud installs this file. Runtime dependencies come from pyproject.toml.
+# Streamlit Community Cloud installs this file. Runtime dependencies come from pyproject.toml,
+# their exact versions from constraints.txt (same versions as the local .venv and the evaluation).
 # Editable, so a new push updates the code under src/ without a reinstall.
+-c constraints.txt
 -e .

@@ -1,5 +1,7 @@
 """Task 2.3: api.py streams progress events, then a structured result (fake LLM, no network)."""
 
+import sqlite3
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -63,3 +65,62 @@ def test_recursion_limit_returns_a_safe_limit_result(monkeypatch: pytest.MonkeyP
 
     assert result["status"] == "limit"
     assert "limit" in result["answer"].lower()
+
+
+class OpenAIAuthenticationError(Exception):
+    __module__ = "openai"
+    status_code = 401
+
+
+@pytest.mark.parametrize(
+    ("error", "code"),
+    [
+        (
+            OpenAIAuthenticationError("sk-or-v1-abcdef123456 plain-secret-value"),
+            "LLM 401",
+        ),
+        (sqlite3.OperationalError("database is locked"), "DB"),
+        (RuntimeError("boom"), "APP"),
+    ],
+)
+def test_failure_shows_a_code_and_logs_a_masked_traceback(
+    error: Exception,
+    code: str,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    env: Path,  # noqa: F811
+) -> None:
+    class FailingLLM(ScriptedLLM):
+        def with_structured_output(self, *args: Any, **kwargs: Any) -> Any:
+            raise error
+
+    monkeypatch.setenv("OPENROUTER_API_KEY", "plain-secret-value")
+    use_llm(monkeypatch, FailingLLM())
+
+    result = api.final_result(api.plan_trip("2 günlük Bakı səfəri", "t1"))
+
+    assert result["status"] == "error" and result["answer"].endswith(f"({code})")
+    assert "Traceback" in caplog.text and type(error).__name__ in caplog.text
+    jsonl = (env.parent / "logs" / "agent.jsonl").read_text(encoding="utf-8")
+    for text in (caplog.text, jsonl, result["answer"]):
+        assert "abcdef123456" not in text and "plain-secret-value" not in text
+
+
+def test_missing_model_setting_is_a_result_not_a_crash(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("MODEL_SECOND", "")
+
+    result = api.final_result(api.plan_trip("salam", "t1", "MODEL_SECOND"))
+
+    assert result["status"] == "error" and result["answer"].endswith("(LLM)")
+
+
+def test_changed_api_key_rebuilds_the_graph(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A corrected secret must reach a model that already failed with the old key."""
+    monkeypatch.setenv("MODEL_SECOND", "openrouter:some/model")
+    monkeypatch.setenv("OPENROUTER_API_KEY", "old")
+    first = api.get_graph("MODEL_SECOND")
+    assert api.get_graph("MODEL_SECOND") is first
+
+    monkeypatch.setenv("OPENROUTER_API_KEY", "new")
+
+    assert api.get_graph("MODEL_SECOND") is not first
