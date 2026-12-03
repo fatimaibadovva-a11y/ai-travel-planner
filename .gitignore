@@ -34,4 +34,4 @@ data/raw/
 .claude/
 
 # Eval tool logs (results/*.jsonl are kept)
-eval/results/*_logs/
+eval/results/**/*_logs/
