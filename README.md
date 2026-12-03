@@ -6,6 +6,8 @@ real data, and keeps it within the budget.
 > *"3 günlük Qəbələ səfəri, 2 nəfər, 400 AZN"* · *"2 days in Baku from tomorrow for 2 people, 900 AZN"*
 
 - **Real weather** from Open-Meteo, with source and fetch time; days beyond the 16-day forecast are named.
+- **Questions too**: "hansı şəhərləri planlaya bilirsən?", "Şəkidə ucuz otel?", "Quba or Gabala with kids?" are
+  answered from the database and Open-Meteo with at most 4 tool calls, without changing your plan.
 - **Places from our database** (hotels, restaurants and sights in 14 cities, see [Cities](#cities); names and
   coordinates from OpenStreetMap). The plan can only use places the search tool returned.
 - **Distances from OSRM** (road distance); if OSRM is down, a straight-line estimate labelled as approximate.

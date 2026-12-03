@@ -75,6 +75,18 @@ An earlier v2 attempt on the OpenRouter models hit HTTP 402 (no credits) and is 
 
 ---
 
+## v2 addition: the `question` intent (2026-12-03)
+
+**Why:** "hansı şəhərləri planlaya bilirsən?" was parsed as `other`, and the answer step had no data about cities.
+
+**What changed in `PARSE_PROMPT_V2`:** only the intent list. New: `question` (cities, places, weather, prices, what the
+agent can do, advice). `other` now ends with "anything that is not about travel" instead of "questions that are not about
+planning a trip". The version stays `v2`, so **v2 runs before commit b8dca8b used the old intent list**. The question path
+has its own system prompt, `QUESTION_PROMPT`. `SYSTEM_PROMPT_V2` is unchanged. The `intent` description in the parse
+schema also names `question`, so a new v1 run sees it there too.
+
+---
+
 ## Failures that were code bugs, not prompt problems
 
 For completeness, failures found by the eval that were fixed in code (not in the prompt):

@@ -69,6 +69,12 @@ graph TD;
 	parse_request -.-> planner;
 	parse_request -.-> update_day;
 	parse_request -.-> final;
+	parse_request -.-> answer_question;
+	answer_question -.-> question_tools;
+	question_tools -.-> answer_question;
+	answer_question -.-> __end__;
+	answer_question -.-> limit_reached;
+	question_tools -.-> limit_reached;
 	planner -.-> tools;
 	tools -.-> planner;
 	planner -.-> finalize_plan;
@@ -102,8 +108,21 @@ graph TD;
 | `compute` | Budget role: `estimate_cost` + `validate_budget` | no |
 | `fixer` | Evaluator/optimiser: swaps the top cost items for cheaper places of the same category (indoor on bad-weather days); max 3 rounds | no (deterministic) |
 | `update_day` → `approve` | Proposes a new day, then pauses with `interrupt()` until the user approves or rejects | yes, structured output |
+| `answer_question` ⇄ `question_tools` | Answers questions about cities, places, weather and advice: a ReAct loop with read-only tools (`list_cities`, `search_places`, `get_weather`), max 4 calls; no plan, no cost tool | yes |
 | `final` | Writes the answer in the user's language from structured data only | yes |
 | `limit_reached` | Safe stop when the tool-call or token limit is hit | no |
+
+### Router: plan graph and question loop
+
+`parse_request` sorts every message into one of four intents: `plan` and `update_day` run the plan graph
+(deterministic checks, costs and budget in code), `question` runs the short `answer_question` loop, and `other`
+(booking, payment, off-topic) goes straight to `final`. Both paths share the thread and the tool and token limits.
+
+A question is answered from tool results of that turn, or from the current plan, which code passes in as data; names,
+prices and weather never come from the model's memory. A question does not change the current plan or its trip
+details. Without a plan, the city is remembered, so "make a plan for it" works next. Calls beyond the fourth are
+refused and the model must answer from what it has; if it asks again, the safe limit answer is shown. "Never from
+memory" is a prompt rule: code limits the tools, but it does not check the wording of a question's answer.
 
 ### User interface (Streamlit chat)
 
@@ -151,6 +170,7 @@ JSONL log line (`ts, run_id, tool, args, duration_ms, status, error`).
 | `estimate_cost(plan, travelers)` | compute | Accommodation, meals, activities, transport, total (Decimal) |
 | `validate_budget(total, budget, currency, items)` | compute | Within budget?, excess or remaining, top 3 cost items |
 | `update_trip_day(plan, day_number, new_day)` | approve | New plan where only that day differs |
+| `list_cities()` | answer_question | Cities with places: Azerbaijani and English names, number of places per category |
 
 **Day schedule** (`agent/schedule.py`, pure Python): from the plan, the cost estimate and the weather it
 builds each day's header, start-end times (from 09:30, lunch 13:00, dinner 19:00), taxi legs, free-time
