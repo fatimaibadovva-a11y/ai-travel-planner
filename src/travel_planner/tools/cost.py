@@ -5,8 +5,12 @@ Cost rules (sample data, all amounts are estimates):
 - meals, per day = price_max × travelers for each restaurant in the plan, plus the remaining meals
   (up to MEALS_PER_DAY) at that day's average restaurant price (if none, the city average)
 - activities = price_max × travelers for every attraction in the plan
-- transport = road km × TAXI_PRICE_PER_KM, rounded per leg, for every taxi ride of a day: hotel →
-  first stop, between consecutive stops, last stop → hotel (no hotel rides on a trip without nights)
+- transport, for every ride of a day (hotel → first stop, between stops, last stop → hotel; no hotel
+  rides on a trip without nights); the mode is chosen by code:
+  - walk: up to WALK_MAX_KM of road (WALK_MAX_KM_BAD_WEATHER on bad-weather days), costs nothing
+  - taxi: km × TAXI_PRICE_PER_KM, rounded, × cars (one car per TAXI_SEATS travelers)
+  - public: PUBLIC_TRANSPORT_FARE × travelers; only if a fare is set, only when the budget fixer
+    asks for it, and only where it is cheaper than the taxi
 - not included: travel to and from the destination city
 
 Every amount is worked out per day, so day totals + accommodation = trip total exactly, and changing
@@ -15,14 +19,14 @@ one day never changes the cost of another day.
 
 import math
 import sqlite3
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, Literal, NamedTuple
 
 from langchain_core.tools import tool
 from pydantic import BaseModel, Field
 
-from travel_planner.config import load_settings
+from travel_planner.config import Settings, load_settings
 from travel_planner.db.repositories import PlaceRepository
 from travel_planner.domain import DayPlan, ErrorCode, Place, TripPlan
 from travel_planner.tools._base import (
@@ -45,12 +49,25 @@ class CostItem(BaseModel):
     place_id: int | None = None
 
 
-class LegCost(BaseModel):
-    """One taxi ride of a day."""
+TransportMode = Literal["walk", "public", "taxi"]
 
+
+class LegCost(BaseModel):
+    """One ride of a day. ``mode`` is chosen by code from the distance, weather and group size."""
+
+    mode: TransportMode
     distance_km: Decimal
     duration_min: int
     approximate: bool
+    """Distance from the straight-line fallback, or a public-transport time (always a guess)."""
+
+    fallback: bool = False
+    """The distance did not come from OSRM."""
+
+    cars: int = 0
+    travelers_paid: int = 0
+    """Travelers the amount covers: 0 when walking, otherwise the whole group."""
+
     amount: Decimal
 
 
@@ -68,7 +85,7 @@ class DayCost(BaseModel):
     total: Decimal
 
     def rides(self) -> list[LegCost]:
-        """Every taxi ride of the day in order, hotel rides included."""
+        """Every ride of the day in order, hotel rides included."""
         return [leg for leg in (self.from_hotel, *self.legs, self.to_hotel) if leg is not None]
 
 
@@ -110,18 +127,86 @@ class LegDistance(NamedTuple):
     approximate: bool
 
 
+class TransportRules(NamedTuple):
+    """Sample values from ``.env``; no price is written in code."""
+
+    taxi_price_per_km: Decimal
+    taxi_seats: int = 4
+    walk_max_km: Decimal = Decimal("1.5")
+    walk_max_km_bad_weather: Decimal = Decimal("0.5")
+    walk_speed_kmh: Decimal = Decimal("4.5")
+    public_fare: Decimal | None = None
+    public_time_factor: Decimal = Decimal("1.5")
+
+
+def transport_rules(settings: Settings) -> TransportRules:
+    return TransportRules(
+        taxi_price_per_km=settings.taxi_price_per_km,
+        taxi_seats=settings.taxi_seats,
+        walk_max_km=settings.walk_max_km,
+        walk_max_km_bad_weather=settings.walk_max_km_bad_weather,
+        walk_speed_kmh=settings.walk_speed_kmh,
+        public_fare=settings.public_transport_fare,
+        public_time_factor=settings.public_transport_time_factor,
+    )
+
+
+def leg_cost(
+    leg: LegDistance, travelers: int, rules: TransportRules, bad_weather: bool, use_public: bool
+) -> LegCost:
+    """Choose the mode of one ride and price it."""
+    common = {"distance_km": leg.km, "fallback": leg.approximate}
+    if leg.km <= (rules.walk_max_km_bad_weather if bad_weather else rules.walk_max_km):
+        return LegCost(
+            mode="walk",
+            duration_min=math.ceil(leg.km / rules.walk_speed_kmh * 60),
+            approximate=leg.approximate,
+            amount=_money(Decimal(0)),
+            **common,
+        )
+    cars = math.ceil(travelers / rules.taxi_seats)
+    taxi = _money(leg.km * rules.taxi_price_per_km) * cars
+    if use_public and rules.public_fare is not None:
+        fare = _money(rules.public_fare * travelers)
+        if fare < taxi:
+            return LegCost(
+                mode="public",
+                duration_min=math.ceil(leg.minutes * rules.public_time_factor),
+                approximate=True,
+                travelers_paid=travelers,
+                amount=fare,
+                **common,
+            )
+    return LegCost(
+        mode="taxi",
+        duration_min=leg.minutes,
+        approximate=leg.approximate,
+        cars=cars,
+        travelers_paid=travelers,
+        amount=taxi,
+        **common,
+    )
+
+
 COST_TEXT = {
     "az": {
         "hotel": "{name}: {nights} gecə × {rooms} otaq",
         "meals": "{meals} yemək/gün × {days} gün × {travelers} nəfər",
         "activity": "{name} × {travelers} nəfər",
         "taxi": "taksi {km} km × {rate} {currency}/km",
+        "taxi_cars": "taksi {km} km × {rate} {currency}/km × {cars} maşın",
+        "walk": "piyada {km} km",
+        "public": "ictimai nəqliyyat: {rides} gediş × {rate} {currency} × {travelers} nəfər",
     },
     "en": {
         "hotel": "{name}: {nights} night{s_nights} × {rooms} room{s_rooms}",
         "meals": "{meals} meals/day × {days} day{s_days} × {travelers} {people}",
         "activity": "{name} × {travelers} {people}",
         "taxi": "taxi {km} km × {rate} {currency}/km",
+        "taxi_cars": "taxi {km} km × {rate} {currency}/km × {cars} cars",
+        "walk": "on foot {km} km",
+        "public": "public transport: {rides} ride{s_rides} × {rate} {currency} × {travelers} "
+        "{people}",
     },
 }
 
@@ -154,7 +239,9 @@ def calculate_cost(
     legs: Mapping[Leg, LegDistance],
     city_restaurants: list[Place],
     meals_per_day: int,
-    taxi_price_per_km: Decimal,
+    transport: TransportRules,
+    bad_weather_days: Collection[int] = (),
+    use_public_transport: bool = False,
 ) -> CostEstimate:
     """Pure calculation from already loaded places and leg distances (easy to test)."""
     unknown = sorted(plan.place_ids() - set(places))
@@ -187,14 +274,9 @@ def calculate_cost(
             )
         )
 
-    def ride(pair: Leg) -> LegCost:
-        leg = legs[pair]
-        return LegCost(
-            distance_km=leg.km,
-            duration_min=leg.minutes,
-            approximate=leg.approximate,
-            amount=_money(leg.km * taxi_price_per_km),
-        )
+    def ride(pair: Leg, day_number: int) -> LegCost:
+        bad = day_number in bad_weather_days
+        return leg_cost(legs[pair], travelers, transport, bad, use_public_transport)
 
     activities: list[CostItem] = []
     days: list[DayCost] = []
@@ -222,7 +304,7 @@ def calculate_cost(
             if p.category == "attraction"
         ]
         day_legs = [
-            ride((start.place_id, end.place_id))
+            ride((start.place_id, end.place_id), day.day_number)
             for start, end in zip(stops, stops[1:], strict=False)
         ]
         first, last = hotel_rides(plan, day)
@@ -230,8 +312,8 @@ def calculate_cost(
             DayCost(
                 day_number=day.day_number,
                 legs=day_legs,
-                from_hotel=ride(first) if first else None,
-                to_hotel=ride(last) if last else None,
+                from_hotel=ride(first, day.day_number) if first else None,
+                to_hotel=ride(last, day.day_number) if last else None,
                 other_meals=other_meals,
                 other_meals_amount=other_meals_amount,
                 total=sum((i.amount for i in visits), meals),
@@ -253,18 +335,7 @@ def calculate_cost(
         )
     )
     items += activities
-    items.append(
-        CostItem(
-            category="transport",
-            description=cost_text(
-                "taxi",
-                km=_money(sum((leg.distance_km for leg in all_legs), Decimal(0))),
-                rate=taxi_price_per_km,
-                currency=currency,
-            ),
-            amount=_money(sum((leg.amount for leg in all_legs), Decimal(0))),
-        )
-    )
+    items += _transport_items(all_legs, transport, travelers, currency)
 
     def subtotal(category: str) -> Decimal:
         return sum((i.amount for i in items if i.category == category), Decimal(0))
@@ -276,10 +347,38 @@ def calculate_cost(
         transport=subtotal("transport"),
         total=sum((i.amount for i in items), Decimal(0)),
         currency=currency,
-        transport_approximate=any(leg.approximate for leg in all_legs),
+        transport_approximate=any(leg.fallback for leg in all_legs),
         items=items,
         days=days,
     )
+
+
+def _transport_items(
+    legs: list[LegCost], rules: TransportRules, travelers: int, currency: str
+) -> list[CostItem]:
+    """One cost row per mode that is used (a trip without rides gets one row of 0)."""
+    items = []
+    for mode in ("taxi", "public", "walk"):
+        rides = [leg for leg in legs if leg.mode == mode]
+        if not rides and (mode != "taxi" or legs):
+            continue
+        cars = max((leg.cars for leg in rides), default=1)
+        items.append(
+            CostItem(
+                category="transport",
+                description=cost_text(
+                    "taxi_cars" if mode == "taxi" and cars > 1 else mode,
+                    km=_money(sum((leg.distance_km for leg in rides), Decimal(0))),
+                    rate=rules.public_fare if mode == "public" else rules.taxi_price_per_km,
+                    currency=currency,
+                    cars=cars,
+                    rides=len(rides),
+                    travelers=travelers,
+                ),
+                amount=_money(sum((leg.amount for leg in rides), Decimal(0))),
+            )
+        )
+    return items
 
 
 def leg_distances(
@@ -312,6 +411,12 @@ def _city_restaurants(conn: sqlite3.Connection, city_name: str) -> list[Place]:
 class EstimateCostInput(BaseModel):
     plan: TripPlan
     travelers: int = Field(ge=1, le=50)
+    bad_weather_days: list[int] = Field(
+        default_factory=list, description="Day numbers with bad weather: less walking."
+    )
+    use_public_transport: bool = Field(
+        default=False, description="Use public transport where it is cheaper (needs a set fare)."
+    )
 
 
 def compute_cost(args: EstimateCostInput) -> CostEstimate:
@@ -329,18 +434,30 @@ def compute_cost(args: EstimateCostInput) -> CostEstimate:
         leg_distances(args.plan),
         city_restaurants,
         settings.meals_per_day,
-        settings.taxi_price_per_km,
+        transport_rules(settings),
+        args.bad_weather_days,
+        args.use_public_transport,
     )
 
 
 @tool("estimate_cost", args_schema=EstimateCostInput)
-def estimate_cost(plan: TripPlan, travelers: int) -> dict[str, Any]:
+def estimate_cost(
+    plan: TripPlan,
+    travelers: int,
+    bad_weather_days: list[int] | None = None,
+    use_public_transport: bool = False,
+) -> dict[str, Any]:
     """Calculate the estimated trip cost (accommodation, meals, activities, transport, total).
 
     Use this after every plan change; never add up prices yourself. All prices are sample
     estimates, so the answer must say so.
     """
-    args = EstimateCostInput(plan=plan, travelers=travelers)
+    args = EstimateCostInput(
+        plan=plan,
+        travelers=travelers,
+        bad_weather_days=bad_weather_days or [],
+        use_public_transport=use_public_transport,
+    )
     return run_tool("estimate_cost", args, lambda: compute_cost(args))
 
 

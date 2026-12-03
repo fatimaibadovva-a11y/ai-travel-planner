@@ -18,10 +18,12 @@ from travel_planner.tools.cost import (
     BudgetCheck,
     CostItem,
     LegDistance,
+    TransportRules,
     ValidateBudgetInput,
     calculate_cost,
     check_budget,
     estimate_cost,
+    leg_cost,
 )
 from travel_planner.tools.distance import distance
 from travel_planner.tools.places import search_places
@@ -287,7 +289,7 @@ def test_estimate_cost_with_known_numbers() -> None:
         },
         city_restaurants=[],
         meals_per_day=3,
-        taxi_price_per_km=Decimal("0.8"),
+        transport=TransportRules(taxi_price_per_km=Decimal("0.8")),
     )
 
     assert cost.accommodation == Decimal("200.00")  # 100 × 1 night × 2 rooms (3 travelers)
@@ -308,10 +310,74 @@ def test_trip_without_nights_has_no_hotel_rides() -> None:
     for hotel_id in (None, 1):
         one_day = plan.model_copy(update={"days": plan.days[:1], "hotel_place_id": hotel_id})
         known = places | {1: place(1, "hotel", "100")}
-        cost = calculate_cost(one_day, 3, known, legs, [], 3, Decimal("0.8"))
+        rules = TransportRules(taxi_price_per_km=Decimal("0.8"))
+        cost = calculate_cost(one_day, 3, known, legs, [], 3, rules)
 
         assert cost.transport == Decimal("4.00") and cost.accommodation == 0
         assert cost.days[0].from_hotel is None and cost.days[0].to_hotel is None
+
+
+RULES = TransportRules(taxi_price_per_km=Decimal("0.8"))
+
+
+def leg(km: str, minutes: int = 10, fallback: bool = False) -> LegDistance:
+    return LegDistance(Decimal(km), minutes, fallback)
+
+
+@pytest.mark.parametrize(
+    ("km", "bad_weather", "mode", "amount", "minutes"),
+    [
+        ("0.8", False, "walk", "0.00", 11),  # 0.8 km at 4.5 km/h
+        ("1.5", False, "walk", "0.00", 20),  # the limit itself is walked
+        ("3", False, "taxi", "2.40", 10),
+        ("0.8", True, "taxi", "0.64", 10),  # bad weather: walk only up to 0.5 km
+        ("0.5", True, "walk", "0.00", 7),
+    ],
+)
+def test_short_rides_are_walked_depending_on_the_weather(
+    km: str, bad_weather: bool, mode: str, amount: str, minutes: int
+) -> None:
+    ride = leg_cost(leg(km), 2, RULES, bad_weather, use_public=False)
+    assert (ride.mode, ride.amount, ride.duration_min) == (mode, Decimal(amount), minutes)
+
+
+def test_five_travelers_need_two_taxis() -> None:
+    four, five = (leg_cost(leg("3"), n, RULES, False, False) for n in (4, 5))
+    assert (four.cars, four.amount) == (1, Decimal("2.40"))
+    assert (five.cars, five.amount, five.travelers_paid) == (2, Decimal("4.80"), 5)
+
+
+def test_public_transport_needs_a_fare_and_must_be_cheaper() -> None:
+    with_fare = RULES._replace(public_fare=Decimal("0.60"))
+
+    bus = leg_cost(leg("5"), 2, with_fare, False, use_public=True)
+    assert (bus.mode, bus.amount, bus.duration_min) == ("public", Decimal("1.20"), 15)
+    assert bus.approximate is True and bus.fallback is False
+    assert leg_cost(leg("5"), 2, with_fare, False, use_public=False).mode == "taxi"
+    assert leg_cost(leg("5"), 2, RULES, False, use_public=True).mode == "taxi"  # no fare set
+    assert leg_cost(leg("2"), 4, with_fare, False, use_public=True).mode == "taxi"  # 2.40 > 1.60
+    assert leg_cost(leg("1"), 2, with_fare, False, use_public=True).mode == "walk"
+
+
+def test_mixed_modes_still_add_up_and_are_split_in_the_cost_items() -> None:
+    places = {
+        1: place(1, "hotel", "100"),
+        2: place(2, "attraction", "10"),
+        3: place(3, "restaurant", "20"),
+    }
+    legs = {(1, 2): leg("1"), (2, 3): leg("6", fallback=True), (3, 1): leg("9"), (1, 3): leg("1.2")}
+    rules = RULES._replace(public_fare=Decimal("1.00"))
+
+    cost = calculate_cost(
+        two_day_plan(), 5, places, legs, [], 3, rules, [2], use_public_transport=True
+    )
+
+    modes = [[ride.mode for ride in day.rides()] for day in cost.days]
+    assert modes == [["walk", "public", "public"], ["taxi", "public"]]  # day 2: bad weather
+    split = [i for i in cost.items if i.category == "transport"]
+    assert [i.amount for i in split] == [Decimal("1.92"), Decimal("15.00"), Decimal("0.00")]
+    assert sum(i.amount for i in split) == cost.transport and cost.transport_approximate is True
+    assert sum(d.total for d in cost.days) + cost.accommodation == cost.total
 
 
 def test_validate_budget_over_and_under() -> None:

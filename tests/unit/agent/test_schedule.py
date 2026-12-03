@@ -6,10 +6,16 @@ from typing import Any
 
 import pytest
 
-from travel_planner.agent.schedule import build_schedule, hotel_price, optimize_day, optimize_route
+from travel_planner.agent.schedule import (
+    build_schedule,
+    hotel_price,
+    optimize_day,
+    optimize_route,
+    ride_changes,
+)
 from travel_planner.domain import DayPlan, GeoPoint, Place, PlanItem, TripPlan
 from travel_planner.tools._base import current_language
-from travel_planner.tools.cost import CostEstimate, LegDistance, calculate_cost
+from travel_planner.tools.cost import CostEstimate, LegDistance, TransportRules, calculate_cost
 from travel_planner.tools.distance import haversine_km
 
 SATURDAY = date(2026, 12, 12)
@@ -70,9 +76,10 @@ def schedule(
     legs = {
         (a, b): LegDistance(Decimal("2.33"), 7, a == 3) for a in PLACES for b in PLACES if a != b
     }
+    rules = TransportRules(taxi_price_per_km=Decimal("0.8"))
     token = current_language.set(language)
     try:
-        cost = calculate_cost(plan, travelers, PLACES, legs, [PLACES[3]], 3, Decimal("0.8"))
+        cost = calculate_cost(plan, travelers, PLACES, legs, [PLACES[3]], 3, rules)
     finally:
         current_language.reset(token)
     result, issues = build_schedule(plan, PLACES, travelers, cost, WEATHER, language)
@@ -84,12 +91,12 @@ def test_times_follow_durations_travel_lunch_and_dinner() -> None:
 
     assert [(r["time"], r["name"]) for r in days[0]["items"][:9]] == [
         ("09:30–10:30", "AZ2"),
-        ("10:30–10:37", "Taksi: 2.33 km, 7 dəq"),
+        ("10:30–10:37", "🚕 Taksi: 2.33 km, 7 dəq"),
         ("10:37–13:00", "Sərbəst vaxt / nahara hazırlıq"),
         ("13:00–14:15", "AZ3"),  # lunch waits for 13:00
-        ("14:15–14:22", "Taksi: 2.33 km, 7 dəq (təxmini, düz xətt)"),
+        ("14:15–14:22", "🚕 Taksi: ≈2.33 km, 7 dəq (təxmini, düz xətt)"),
         ("14:22–14:52", "AZ4"),
-        ("14:52–14:59", "Taksi: 2.33 km, 7 dəq"),
+        ("14:52–14:59", "🚕 Taksi: 2.33 km, 7 dəq"),
         ("14:59–19:00", "Sərbəst vaxt / şam yeməyinə hazırlıq"),
         ("19:00–19:45", "AZ5"),  # dinner waits for 19:00
     ]
@@ -110,7 +117,7 @@ def test_hotel_rides_start_and_end_every_day_of_a_trip_with_nights() -> None:
 
     for shown in days:
         timed = [r for r in shown["items"] if r["time"]]
-        assert timed[0]["name"].startswith("Oteldən taksi") and timed[0]["time"] == "09:30–09:37"
+        assert timed[0]["name"].startswith("Oteldən · 🚕") and timed[0]["time"] == "09:30–09:37"
         assert timed[1]["time"].startswith("09:37")
         assert timed[-1]["name"].startswith("Otelə qayıdış")
     assert "Oteldən" not in str(schedule(DAY_1)[0])  # one day, no nights
@@ -130,7 +137,7 @@ def test_group_prices_and_leg_prices() -> None:
     assert prices["AZ2"] == "~30 AZN (2 nəfər)"
     assert prices["AZ5"] == "~24.70 AZN (2 nəfər)"
     assert prices["AZ4"] == "pulsuz"
-    assert prices["Taksi: 2.33 km, 7 dəq"] == "~1.86 AZN"  # 2.33 × 0.8
+    assert prices["🚕 Taksi: 2.33 km, 7 dəq"] == "~1.86 AZN"  # 2.33 × 0.8
     assert hotel_price(PLACES[1], 3, "AZN", "az") == "~160 AZN / gecə"  # 3 travelers: 2 rooms
 
 
@@ -164,9 +171,9 @@ def test_texts_follow_the_request_language() -> None:
     assert az_days[0]["header"] == "12 dekabr 2026, şənbə · 🌤️ maks. 9.2° / min. 1.0°"
     assert en_days[0]["header"] == "Saturday, 12 December 2026 · 🌤️ max 9.2° / min 1.0°"
     assert az_days[1]["header"].endswith("hava proqnozu yoxdur")  # no forecast for day 2
-    assert en_days[0]["items"][0]["name"] == "Taxi from the hotel: 2.33 km, 7 min"
+    assert en_days[0]["items"][0]["name"] == "From the hotel · 🚕 Taxi: 2.33 km, 7 min"
     assert en_days[0]["items"][1]["price"] == "~30 AZN (2 people)"
-    assert "Oteldən taksi: 2.33 km, 7 dəq" in [r["name"] for r in az_days[0]["items"]]
+    assert "Oteldən · 🚕 Taksi: 2.33 km, 7 dəq" in [r["name"] for r in az_days[0]["items"]]
     az, en = ([i.description for i in c.items] for c in (az_cost, en_cost))
     assert az[:3] == ["AZ1: 1 gecə × 1 otaq", "3 yemək/gün × 2 gün × 2 nəfər", "AZ2 × 2 nəfər"]
     assert en[:3] == ["EN1: 1 night × 1 room", "3 meals/day × 2 days × 2 people", "EN2 × 2 people"]
@@ -254,3 +261,33 @@ def test_free_time_is_shown_from_30_minutes(
     days, _, _ = schedule(day(1, (2, "morning"), (3, "afternoon")))
 
     assert any(r["category"] == "free_time" for r in days[0]["items"]) is shown
+
+
+SHORT_DAY = day(1, (2, "morning"), (4, "morning"))
+
+
+def test_walking_legs_show_the_icon_and_a_zero_price() -> None:
+    plan = TripPlan(city="Baku", start_date=SATURDAY, days=(SHORT_DAY,))
+    legs = {(2, 4): LegDistance(Decimal("0.9"), 3, True)}
+    rules = TransportRules(taxi_price_per_km=Decimal("0.8"))
+    cost = calculate_cost(plan, 2, PLACES, legs, [PLACES[3]], 3, rules)
+
+    days, _ = build_schedule(plan, PLACES, 2, cost, None, "az")
+
+    leg = next(r for r in days[0]["items"] if r["category"] == "leg")
+    assert leg["name"] == "🚶 Piyada: ≈0.9 km, 12 dəq (təxmini, düz xətt)"
+    assert (leg["mode"], leg["price"], leg["time"]) == ("walk", "0 AZN", "10:30–10:42")
+
+
+def test_ride_changes_are_logged_in_the_request_language() -> None:
+    plan = TripPlan(city="Baku", start_date=SATURDAY, days=(SHORT_DAY,))
+    legs = {(2, 4): LegDistance(Decimal("5"), 10, False)}
+    rules = TransportRules(taxi_price_per_km=Decimal("0.8"), public_fare=Decimal("0.5"))
+    args = (plan, 2, PLACES, legs, [PLACES[3]], 3, rules)
+    taxi, public = calculate_cost(*args), calculate_cost(*args, use_public_transport=True)
+
+    az = ride_changes(plan, PLACES, taxi, public, "az")
+    en = ride_changes(plan, PLACES, taxi, public, "en")
+
+    assert az == ["1-ci gün: AZ2 → AZ4 🚌 İctimai nəqliyyat (5 km, 15 dəq)"]
+    assert en == ["Day 1: EN2 → EN4 🚌 Public transport (5 km, 15 min)"]

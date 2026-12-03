@@ -182,6 +182,12 @@ The UI tabs and the data for the final answer use the same rows.
 External calls use a timeout, up to 3 retries with exponential backoff, and return a `ToolError` on
 failure, never an empty string.
 
+### Transport modes
+
+Code chooses the mode of every ride: on foot up to `WALK_MAX_KM` (0.5 km on bad-weather days), otherwise taxi, one car
+per four travelers. The fixer looks at transport first in every round: public transport where it is cheaper (only with a
+configured fare), then another order of places, kept only if the rides get cheaper. Each change is in `fix_log`.
+
 ### Data
 
 - **Baku, Sheki, Gabala**: 54 hand-checked places. The other 11 cities are built by

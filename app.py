@@ -480,7 +480,7 @@ def show_plan(
                 )
             elif day["date"] in weather.get("out_of_horizon_dates", []):
                 st.info(t["no_forecast"].format(date=day["date"]))
-            items = pd.DataFrame(day["items"])
+            items = pd.DataFrame(day["items"]).drop(columns=["mode"], errors="ignore")
             for column, labels in (
                 ("category", t["categories"]),
                 ("indoor_outdoor", t["indoor"]),

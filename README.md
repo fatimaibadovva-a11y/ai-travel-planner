@@ -84,7 +84,9 @@ python scripts/init_db.py && python scripts/seed_db.py
 | `OPEN_METEO_BASE_URL`, `OSRM_BASE_URL` | weather and routing services | defaults in `.env.example` |
 | `HTTP_TIMEOUT_SECONDS`, `HTTP_MAX_RETRIES` | external calls | `10`, `3` |
 | `AGENT_RECURSION_LIMIT`, `MAX_TOOL_CALLS`, `MAX_TOKENS_PER_TASK`, `MAX_OPTIMIZATION_ROUNDS` | per-task safety limits | `50`, `25`, `60000`, `3` |
-| `TAXI_PRICE_PER_KM`, `MEALS_PER_DAY` | cost rules | `0.8`, `3` |
+| `TAXI_PRICE_PER_KM`, `TAXI_SEATS`, `MEALS_PER_DAY` | cost rules (sample values; taxi price per car) | `0.8`, `4`, `3` |
+| `WALK_MAX_KM`, `WALK_MAX_KM_BAD_WEATHER`, `WALK_SPEED_KMH` | rides up to this distance are walked, for free | `1.5`, `0.5`, `4.5` |
+| `PUBLIC_TRANSPORT_FARE`, `PUBLIC_TRANSPORT_TIME_FACTOR` | fare per person and ride; empty = never offered | empty, `1.5` |
 | `DEMO_PASSWORD` | password box before the chat; empty = no gate (local run) | empty |
 | `MAX_REQUESTS_PER_SESSION` | chat requests per browser session, also in a local run | `10` |
 | `ALLOWED_MODELS` | models the UI offers besides `MODEL_SECOND`, comma-separated; empty = only `MODEL_SECOND` | `MODEL_CLAUDE,MODEL_OPEN` |
@@ -201,6 +203,9 @@ python scripts/build_city_places.py  # → data/seed/ (same raw data, same outpu
 - **Sample prices**: 14 cities, 250 places. Prices are not real: for the 11 added cities a script gives every place a
   step of a fixed price ladder per city tier, ordered by OSM stars and name; Baku, Sheki and Gabala have hand-set
   sample prices.
+- **No public transport by default**: we have no real fare data, so buses are offered only if `PUBLIC_TRANSPORT_FARE` is
+  set, only by the budget fixer, and with a guessed travel time. Walking uses the driving distance, because the public
+  OSRM server has no walking profile.
 - **The budget excludes travel to and from the city** (flights, trains, buses); the answer and the UI say so.
 - **One currency**: the budget is checked in AZN; other currencies are not converted.
 - **Public services**: the OSRM public demo server has no uptime guarantee (the agent falls back to a labelled

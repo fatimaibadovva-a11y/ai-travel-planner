@@ -18,7 +18,7 @@ from tests.unit.agent.test_graph import (  # noqa: F401  (env = autouse fixture)
     two_days,
 )
 from travel_planner import api
-from travel_planner.agent.graph import build_graph
+from travel_planner.agent.graph import build_graph, keep_cheaper_order
 from travel_planner.agent.verdict import budget_message, budget_verdict, claims_within_budget
 
 CHEAPEST = two_days(items((17, "morning"), (10, "evening")), items((18, "morning"), (9, "evening")))
@@ -201,3 +201,33 @@ def test_question_after_an_over_budget_plan_is_done(monkeypatch: pytest.MonkeyPa
     result, _ = ask(monkeypatch, llm, "otel neçəyədir?", graph)
 
     assert (result["status"], result["answer"]) == ("done", "CAVAB")
+
+
+def test_fixer_switches_to_public_transport_when_only_rides_can_get_cheaper(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    without, _ = ask(monkeypatch, planning_llm(budget=50, plans=[CHEAPEST]))
+    assert without["budget_verdict"]["fix_exhausted"] is True  # no fare: never public
+    assert "İctimai" not in str(without["data"]["plan"])
+
+    monkeypatch.setenv("PUBLIC_TRANSPORT_FARE", "0.10")
+    result, _ = ask(monkeypatch, planning_llm(budget=50, plans=[CHEAPEST]))
+
+    cost = result["data"]["cost"]
+    assert Decimal(cost["transport"]) < Decimal(without["data"]["cost"]["transport"])
+    assert any("🚌 İctimai nəqliyyat" in line for line in result["data"]["fix_log"])
+    assert 1 < result["budget_verdict"]["rounds"] <= 3  # round 1 changed something
+    shown = [i for d in result["data"]["plan"]["days"] for i in d["items"]]
+    assert any(i.get("mode") == "public" for i in shown)
+    parts = ("accommodation", "meals", "activities", "transport")
+    assert sum(Decimal(cost[part]) for part in parts) == Decimal(cost["total"])
+
+
+def test_new_order_is_kept_only_if_the_rides_get_cheaper() -> None:
+    plan: Any = object()
+    other: Any = object()
+    assert keep_cheaper_order(plan, other, lambda p: Decimal(9 if p is other else 10)) is other
+
+    for new in (Decimal("10"), Decimal("11"), None):  # equal, dearer, unknown
+        prices = {id(plan): Decimal("10"), id(other): new}
+        assert keep_cheaper_order(plan, other, lambda p, t=prices: t[id(p)]) is plan

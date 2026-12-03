@@ -53,6 +53,10 @@ def _routes_of_this_run() -> _RunRoutes:
         return routes
 
 
+DETOUR_FACTOR = 1.3
+"""Roads are longer than the straight line; used only for the fallback, which stays approximate."""
+
+
 class DistanceInput(BaseModel):
     from_place_id: int = Field(
         ge=1, description="place_id of the start place (from search_places)."
@@ -135,14 +139,14 @@ def _measure(args: DistanceInput, routes: _RunRoutes) -> DistanceResult:
     except (KeyError, IndexError, TypeError):
         pass  # unexpected payload for this leg
     # Fallback: the result is labelled approximate.
-    km = haversine_km(start, end)
+    km = haversine_km(start, end) * DETOUR_FACTOR
     return DistanceResult(
         **base,
         distance_km=round(km, 2),
         duration_min=round(km / FALLBACK_SPEED_KMH * 60, 1),
         method="haversine",
         approximate=True,
-        source="straight-line estimate (OSRM unavailable)",
+        source=f"straight line × {DETOUR_FACTOR} estimate (OSRM unavailable)",
     )
 
 

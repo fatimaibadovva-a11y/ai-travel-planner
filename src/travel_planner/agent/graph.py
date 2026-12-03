@@ -62,10 +62,12 @@ from travel_planner.agent.prompts import (
 from travel_planner.agent.schedule import (
     budget_note,
     build_schedule,
+    day_name,
     hotel_price,
     optimize_day,
     optimize_route,
     outdoor_attractions,
+    ride_changes,
     weather_issues,
 )
 from travel_planner.agent.state import AgentState, TripInfo
@@ -74,6 +76,7 @@ from travel_planner.agent.verdict import (
     budget_verdict,
     claims_within_budget,
 )
+from travel_planner.config import load_settings
 from travel_planner.db.repositories import CityRepository, CountryRepository, PlaceRepository
 from travel_planner.domain import City, DayPlan, Place, PlanItem, TimeSlot, TripPlan
 from travel_planner.tools._base import current_language, known_cities, open_db
@@ -214,6 +217,10 @@ CAPABILITIES = {
 """Given to the final answer for general questions (intent "other"), with the known cities."""
 CITY_SUFFIXES = ("ya", "yə", "a", "ə", "da", "də", "dan", "dən")
 """Azerbaijani case endings the model may leave on a city name, e.g. "Gəncəyə"."""
+ORDER_TEXT = {
+    "az": "yerlərin sırası dəyişdi, yol ucuzlaşdı",
+    "en": "new order of places, cheaper rides",
+}
 LIMIT_TEXT = {
     "az": "Bu sorğu üçün limitə çatdım (alət çağırışı və ya token). Daha sadə sorğu ilə yenidən "
     "cəhd edin.",
@@ -402,17 +409,37 @@ def _swap_place(plan: TripPlan, old_id: int, new_id: int) -> TripPlan:
 PREVIEW_KEYS = ("new_total", "difference", "within_budget", "currency")
 
 
-def preview_cost(
-    plan: TripPlan, trip: TripInfo, current_cost: dict[str, Any] | None
-) -> dict[str, Any]:
+def cost_of(state: AgentState, plan: TripPlan, use_public: bool | None = None) -> dict[str, Any]:
+    """estimate_cost for a plan with the weather and transport settings of this trip."""
+    public = state.get("use_public_transport", False) if use_public is None else use_public
+    return estimate_cost.invoke(
+        {
+            "plan": plan.model_dump(mode="json"),
+            "travelers": _trip(state).travelers or 1,
+            "bad_weather_days": sorted(_bad_weather_days(state, plan)),
+            "use_public_transport": public,
+        }
+    )
+
+
+def keep_cheaper_order(
+    plan: TripPlan, candidate: TripPlan, transport: Callable[[TripPlan], Decimal | None]
+) -> TripPlan:
+    """The reordered plan only if its transport costs less; otherwise the plan as it was."""
+    if candidate == plan:
+        return plan
+    old, new = transport(plan), transport(candidate)
+    return candidate if old is not None and new is not None and new < old else plan
+
+
+def preview_cost(state: AgentState, plan: TripPlan) -> dict[str, Any]:
     """Cost of a proposed plan for the approval card. Nothing is stored in the state.
 
     Values are ``None`` when they are not known (cost error, or a budget in another currency).
     """
+    trip, current_cost = _trip(state), state.get("cost")
     preview: dict[str, Any] = dict.fromkeys(PREVIEW_KEYS)
-    cost = estimate_cost.invoke(
-        {"plan": plan.model_dump(mode="json"), "travelers": trip.travelers or 1}
-    )
+    cost = cost_of(state, plan)
     if _is_tool_error(cost):
         return preview
     preview |= {"new_total": cost["total"], "currency": cost["currency"]}
@@ -636,6 +663,7 @@ def build_graph(  # noqa: C901 - one closure per node keeps the wiring readable 
                 "weather": None,
                 "cost": None,
                 "budget_check": None,
+                "use_public_transport": False,
                 "allowed_place_ids": [],
             }
         return update
@@ -838,7 +866,7 @@ def build_graph(  # noqa: C901 - one closure per node keeps the wiring readable 
     def compute_cost_and_check(state: AgentState) -> dict[str, Any]:
         _use_request_language(state)
         trip = _trip(state)
-        cost = estimate_cost.invoke({"plan": state["plan"], "travelers": trip.travelers})
+        cost = cost_of(state, _plan(state))
         if _is_tool_error(cost):
             return {
                 "cost": None,
@@ -862,7 +890,7 @@ def build_graph(  # noqa: C901 - one closure per node keeps the wiring readable 
         return {"cost": cost, "budget_check": check}
 
     def fixer(state: AgentState) -> dict[str, Any]:
-        """One fix round: swap each top cost item for the cheapest cheaper place of its category."""
+        """One fix round: cheaper transport first, then a cheaper place for each top cost item."""
         language = _use_request_language(state)
         trip, plan = _trip(state), _plan(state)
         places = _load_places(plan.place_ids())
@@ -870,6 +898,29 @@ def build_graph(  # noqa: C901 - one closure per node keeps the wiring readable 
         allowed = set(state.get("allowed_place_ids", []))
         changes: list[str] = []
         calls = 0
+        use_public = state.get("use_public_transport", False)
+
+        def transport_cost(candidate: TripPlan) -> Decimal | None:
+            cost = cost_of(state, candidate, use_public)
+            return None if _is_tool_error(cost) else Decimal(cost["transport"])
+
+        def reorder(current: TripPlan) -> TripPlan:
+            better = optimize_route(current, _load_places(current.place_ids()))
+            return keep_cheaper_order(current, better, transport_cost)
+
+        if not use_public and load_settings().public_transport_fare is not None:
+            taxi, public = cost_of(state, plan, False), cost_of(state, plan, True)
+            if not _is_tool_error(taxi) and not _is_tool_error(public):
+                before = CostEstimate.model_validate(taxi)
+                after = CostEstimate.model_validate(public)
+                if after.transport < before.transport:
+                    use_public = True
+                    changes += ride_changes(plan, places, before, after, language)
+        reordered = reorder(plan)
+        for old_day, new_day in zip(plan.days, reordered.days, strict=True):
+            if old_day != new_day:
+                changes.append(f"{day_name(old_day.day_number, language)}: {ORDER_TEXT[language]}")
+        plan = reordered
 
         def cheaper(category: str, current: Place, indoor: bool) -> dict[str, Any] | None:
             nonlocal calls
@@ -929,10 +980,11 @@ def build_graph(  # noqa: C901 - one closure per node keeps the wiring readable 
                             f"restaurant: {current.display_name(language)} → {alt['name']}"
                         )
                         break
-        if changes:  # the new places may need another order
-            plan = optimize_route(plan, _load_places(plan.place_ids()))
+        if plan != reordered:  # the new places may need another order
+            plan = reorder(plan)
         return {
             "plan": plan.model_dump(mode="json"),
+            "use_public_transport": use_public,
             "fix_round": state.get("fix_round", 0) + 1,
             "fix_exhausted": not changes,
             "fix_log": [*state.get("fix_log", []), *changes],
@@ -1026,7 +1078,7 @@ def build_graph(  # noqa: C901 - one closure per node keeps the wiring readable 
         new_plan = replace_day(UpdateTripDayInput(plan=plan, day_number=number, new_day=new_day))
         return {
             "pending_day": {
-                **preview_cost(new_plan, trip, state.get("cost")),
+                **preview_cost(state, new_plan),
                 "day_plan": new_day.model_dump(mode="json"),
                 "summary": [f"{i.time_slot.value}: {names[i.place_id]}" for i in new_day.items],
             },

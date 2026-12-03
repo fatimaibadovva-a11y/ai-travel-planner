@@ -49,6 +49,7 @@ class AgentState(TypedDict, total=False):
     cost: dict[str, Any] | None  # CostEstimate
     budget_check: dict[str, Any] | None  # BudgetCheck
     budget_verdict: dict[str, Any] | None  # agent/verdict.py; None unless a plan is answered
+    use_public_transport: bool  # switched on by the fixer when a fare is set
     fix_round: int
     fix_exhausted: bool
     fix_log: list[str]
