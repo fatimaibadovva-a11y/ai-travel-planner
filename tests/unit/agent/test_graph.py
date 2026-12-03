@@ -23,7 +23,7 @@ from langgraph.types import Command
 from tests.conftest import METEO, OSRM, use_seeded_env
 from tests.unit.agent.fake_llm import ScriptedLLM, tool_call
 from travel_planner import api
-from travel_planner.agent.graph import build_graph, graph_config
+from travel_planner.agent.graph import FIELD_LABELS, build_graph, graph_config
 from travel_planner.db.connection import connect
 from travel_planner.db.repositories import CityRepository
 from travel_planner.domain import TripPlan
@@ -657,3 +657,42 @@ def test_available_weather_adds_no_error() -> None:
 
     assert state["errors"] == [] and state["weather"]["days"]
     assert "every problem in errors" not in str(llm.seen[-1][-1].content)
+
+
+@pytest.mark.parametrize(("language", "text"), [("az", "artıq keçib"), ("en", "is in the past")])
+def test_past_start_date_asks_for_a_new_one_without_planning(
+    env: Path, monkeypatch: pytest.MonkeyPatch, language: str, text: str
+) -> None:
+    yesterday = (TODAY - timedelta(days=1)).isoformat()
+    request = parsed(language=language, start_date=yesterday, travelers=None)
+    llm = ScriptedLLM(structured={"ParsedRequest": [request]})  # no planner reply is scripted
+    graph = build_graph(llm, InMemorySaver(), today=lambda: TODAY)
+    monkeypatch.setattr(api, "get_graph", lambda *args: graph)
+
+    result = api.final_result(api.plan_trip("2 günlük Bakı səfəri", "t1"))
+
+    assert result["status"] == "needs_input"
+    assert text in result["answer"] and yesterday in result["answer"]
+    assert FIELD_LABELS[language]["travelers"] in result["answer"]  # other gaps are asked too
+    assert not (env.parent / "logs" / "agent.jsonl").exists()
+
+
+def test_new_date_after_a_past_one_is_planned() -> None:
+    llm = planning_llm()
+    past = parsed(start_date=(TODAY - timedelta(days=3)).isoformat())
+    answer = parsed(**{**NO_TRIP, "start_date": START.isoformat()})
+    llm.structured["ParsedRequest"] = [past, answer]
+    graph = build_graph(llm, InMemorySaver(), today=lambda: TODAY)
+
+    assert run(llm, "səfər", graph)["trip"]["start_date"] is None
+    assert run(llm, "sabahdan", graph)["plan"]["start_date"] == START.isoformat()
+
+
+def test_today_is_judged_by_the_injected_clock() -> None:
+    """A start date equal to the injected today is planned, even if the real clock is later."""
+    long_ago = TODAY - timedelta(days=100)
+    llm = planning_llm()
+    llm.structured["ParsedRequest"] = [parsed(start_date=long_ago.isoformat())]
+    graph = build_graph(llm, InMemorySaver(), today=lambda: long_ago)
+
+    assert run(llm, "bu gündən", graph)["plan"]["start_date"] == long_ago.isoformat()

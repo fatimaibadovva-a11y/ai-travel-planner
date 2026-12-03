@@ -133,6 +133,11 @@ ASK_TEXT = {
     "az": "Səfəri planlaşdırmaq üçün bunları da yazın: {fields}.",
     "en": "To plan the trip, please also tell me: {fields}.",
 }
+PAST_DATE_TEXT = {
+    "az": "Başlama tarixi ({date}) artıq keçib. Zəhmət olmasa, bu gün və ya daha sonrakı bir tarix "
+    "yazın.",
+    "en": "The start date ({date}) is in the past. Please give a date that is today or later.",
+}
 FIELD_LABELS = {
     "az": {
         "city": "şəhər",
@@ -294,7 +299,7 @@ def _bad_weather_days(state: AgentState, plan: TripPlan) -> set[int]:
     }
 
 
-def _to_trip_plan(output: PlannerOutput | DayChoice, trip: TripInfo) -> TripPlan:
+def _to_trip_plan(output: PlannerOutput | DayChoice, trip: TripInfo, today: date) -> TripPlan:
     assert isinstance(output, PlannerOutput)
     days = tuple(
         DayPlan(
@@ -308,7 +313,7 @@ def _to_trip_plan(output: PlannerOutput | DayChoice, trip: TripInfo) -> TripPlan
     )
     return TripPlan(
         city=trip.city or "",
-        start_date=trip.start_date or date.today(),
+        start_date=trip.start_date or today,
         hotel_place_id=output.hotel_place_id,
         days=days,
     )
@@ -458,6 +463,7 @@ def build_graph(  # noqa: C901 - one closure per node keeps the wiring readable 
             "limit_reached": False,
             "final_answer": None,
             "unavailable_city_answer": None,
+            "input_problem": None,
             "plan_attempts": 0,
             "update_day_number": parsed.update_day_number,
             "update_instructions": parsed.update_instructions,
@@ -492,6 +498,9 @@ def build_graph(  # noqa: C901 - one closure per node keeps the wiring readable 
                 elif not CityRepository(conn).find_by_name(newer.city):  # e.g. "Gəncəyə"
                     newer = newer.model_copy(update={"city": city.display_name(parsed.language)})
         trip = known.merged_with(newer)
+        if parsed.intent == "plan" and trip.start_date and trip.start_date < today():
+            update["input_problem"] = PAST_DATE_TEXT[parsed.language].format(date=trip.start_date)
+            trip = trip.model_copy(update={"start_date": None})  # asked for again
         update["trip"] = trip.model_dump(mode="json")
         if update["unavailable_city_answer"]:
             return {**update, "missing_fields": []}
@@ -522,8 +531,15 @@ def build_graph(  # noqa: C901 - one closure per node keeps the wiring readable 
     def ask_user(state: AgentState) -> dict[str, Any]:
         language = state.get("language", "en")
         labels = FIELD_LABELS[language]
-        fields = ", ".join(labels[name] for name in state.get("missing_fields", []))
-        text = ASK_TEXT[language].format(fields=fields)
+        missing = list(state.get("missing_fields", []))
+        problem = state.get("input_problem")
+        if problem:
+            missing.remove("start_date")  # the problem text already asks for it
+        parts = [problem] if problem else []
+        if missing:
+            fields = ", ".join(labels[name] for name in missing)
+            parts.append(ASK_TEXT[language].format(fields=fields))
+        text = " ".join(parts)
         return {"final_answer": text, "messages": [AIMessage(text)]}
 
     def planner(state: AgentState) -> dict[str, Any]:
@@ -621,7 +637,7 @@ def build_graph(  # noqa: C901 - one closure per node keeps the wiring readable 
         try:
             output, tokens = structured(PlannerOutput, [*without_thinking(messages), request])
             update["tokens_used"] = state.get("tokens_used", 0) + tokens
-            plan = _to_trip_plan(output, trip)
+            plan = _to_trip_plan(output, trip, today())
             unknown = sorted(plan.place_ids() - set(allowed))
             if unknown:
                 raise ValueError(f"place_ids {unknown} were not returned by search_places")
