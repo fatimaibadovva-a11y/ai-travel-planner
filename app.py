@@ -482,10 +482,10 @@ def show_plan(
             st.markdown(f"**{day.get('header', day['date'])}**")
             forecast = weather_by_date.get(day["date"])
             if forecast:
-                verdict = t["weather_bad"] if forecast["is_bad_weather"] else t["weather_ok"]
+                weather_text = t["weather_bad"] if forecast["is_bad_weather"] else t["weather_ok"]
                 st.caption(
                     f"{t['rain']}: {forecast['precipitation_probability'] or 0}% · "
-                    f"{t['weather']}: {verdict}"
+                    f"{t['weather']}: {weather_text}"
                 )
             elif day["date"] in weather.get("out_of_horizon_dates", []):
                 st.info(t["no_forecast"].format(date=day["date"]))

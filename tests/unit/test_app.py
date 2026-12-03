@@ -320,6 +320,36 @@ def test_service_notes_are_banners_and_missing_weather_has_no_icon() -> None:
     assert app.dataframe[-1].value["izah"][0] == "taksi (≈ təxmini)"
 
 
+@pytest.mark.parametrize("status", ["done", "over_budget"])
+def test_plan_with_a_real_forecast_renders_down_to_the_cost_table(status: str) -> None:
+    """The weather part must not overwrite the budget verdict (it crashed the page once)."""
+    forecast = {
+        "date": "2026-12-12",
+        "temp_max_c": 9.2,
+        "temp_min_c": 1.0,
+        "precipitation_probability": 13,
+        "weather_code": 1,
+        "is_bad_weather": False,
+    }
+    weather = {"source": "Open-Meteo", "fetched_at": "now", "days": [forecast]}
+    within = {"status": "within", "remaining": "585.00", "currency": "AZN"}
+    app = AppTest.from_file(str(APP), default_timeout=60)
+    app.session_state["messages"] = [*MESSAGES[:-1], {**MESSAGES[-1], "status": status}]
+    app.session_state["result"] = {
+        **RESULT,
+        "status": status,
+        "data": {**RESULT["data"], "weather": weather},
+        "budget_verdict": within if status == "done" else OVER,
+    }
+    app.run()
+
+    assert not app.exception
+    assert len(app.chat_input) == 1  # below the plan: missing when the page crashes
+    cost_table = app.dataframe[-1].value
+    assert "izah" in cost_table and "13%" in "".join(c.value for c in app.caption)
+    assert ("Büdcə / Artıq xərc" in set(cost_table["kateqoriya"])) is (status == "over_budget")
+
+
 # --- online demo ---------------------------------------------------------------------------------
 
 
