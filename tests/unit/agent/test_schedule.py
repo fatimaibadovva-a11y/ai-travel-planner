@@ -6,10 +6,11 @@ from typing import Any
 
 import pytest
 
-from travel_planner.agent.schedule import build_schedule, hotel_price
-from travel_planner.domain import DayPlan, Place, PlanItem, TripPlan
+from travel_planner.agent.schedule import build_schedule, hotel_price, optimize_day, optimize_route
+from travel_planner.domain import DayPlan, GeoPoint, Place, PlanItem, TripPlan
 from travel_planner.tools._base import current_language
 from travel_planner.tools.cost import CostEstimate, LegDistance, calculate_cost
+from travel_planner.tools.distance import haversine_km
 
 SATURDAY = date(2026, 12, 12)
 WEATHER = {
@@ -155,3 +156,66 @@ def test_texts_follow_the_request_language() -> None:
     assert az[:3] == ["AZ1: 1 gecə × 1 otaq", "3 yemək/gün × 2 gün × 2 nəfər", "AZ2 × 2 nəfər"]
     assert en[:3] == ["EN1: 1 night × 1 room", "3 meals/day × 2 days × 2 people", "EN2 × 2 people"]
     assert az[-1].startswith("taksi ") and en[-1].startswith("taxi ")
+
+
+def at(place_id: int, lon: float, category: str = "attraction") -> Place:
+    located = place(place_id, category, "10", 60)
+    return located.model_copy(update={"location": GeoPoint(lat=40.0, lon=lon)})
+
+
+def total_km(day_plan: DayPlan, places: dict[int, Place]) -> float:
+    points = [places[i.place_id].location for i in day_plan.ordered_items]
+    return sum(haversine_km(a, b) for a, b in zip(points, points[1:], strict=False))
+
+
+ROUTE = {
+    p.place_id: p
+    for p in (
+        at(1, 49.00, "hotel"),
+        at(2, 49.01),
+        at(3, 49.02),
+        at(4, 49.03),
+        at(5, 49.04, "restaurant"),
+        at(6, 49.05),
+        at(7, 49.06),
+        at(8, 49.07, "restaurant"),
+    )
+}
+
+
+def test_zigzag_day_gets_shorter_and_keeps_places_meals_and_slots() -> None:
+    zigzag = day(
+        1,
+        (4, "morning"),
+        (2, "morning"),
+        (3, "morning"),
+        (5, "afternoon"),
+        (7, "afternoon"),
+        (6, "afternoon"),
+        (8, "evening"),
+    )
+    plan = TripPlan(city="Baku", start_date=SATURDAY, hotel_place_id=1, days=(zigzag,))
+
+    better = optimize_route(plan, ROUTE).days[0]
+
+    assert [i.place_id for i in better.ordered_items] == [2, 3, 4, 5, 6, 7, 8]
+    assert total_km(better, ROUTE) < total_km(zigzag, ROUTE)
+    assert [i.order for i in better.ordered_items] == list(range(7))
+    assert [i.time_slot for i in better.ordered_items] == [i.time_slot for i in zigzag.items]
+    assert optimize_day(better, ROUTE, ROUTE[1]) == better  # a good order is not touched
+
+
+def test_planner_order_is_kept_when_nearest_neighbour_is_longer() -> None:
+    # From the hotel at 0 the greedy order is 2, 3, 4 (positions 0.01, -0.015, 0.05).
+    places = {1: at(1, 49.0, "hotel"), 2: at(2, 49.01), 3: at(3, 48.985), 4: at(4, 49.05)}
+    planned = day(1, (3, "morning"), (2, "morning"), (4, "afternoon"))
+
+    assert optimize_day(planned, places, places[1]) == planned
+
+
+def test_route_without_a_hotel_keeps_the_first_stop() -> None:
+    planned = day(1, (4, "morning"), (2, "morning"), (3, "morning"))
+
+    result = optimize_day(planned, ROUTE, None)
+
+    assert [i.place_id for i in result.ordered_items] == [4, 3, 2]

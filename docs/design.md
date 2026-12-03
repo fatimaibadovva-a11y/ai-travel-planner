@@ -98,7 +98,7 @@ graph TD;
 | `ask_user` | Asks for missing city, dates, days, travelers, budget or currency (template, AZ/EN) | no |
 | `planner` ⇄ `tools` | Planner: calls `get_weather`, `search_places`, `distance` in a tool loop | yes, tool calling |
 | `finalize_plan` | Turns the planner's choice into a `TripPlan`; rejects place_ids not returned by `search_places`, empty days, repeated attractions, or nights without a hotel | yes, structured output; checks in code |
-| `improve_plan` | Swaps outdoor attractions on bad-weather days for unused indoor ones (`search_places`); warns if none is left | no |
+| `improve_plan` | Swaps outdoor attractions on bad-weather days for unused indoor ones (`search_places`); warns if none is left. Then orders the stops between meals by nearest neighbour (haversine, also after each fixer round and for a changed day) | no |
 | `compute` | Budget role: `estimate_cost` + `validate_budget` | no |
 | `fixer` | Evaluator/optimiser: swaps the top cost items for cheaper places of the same category (indoor on bad-weather days); max 3 rounds | no (deterministic) |
 | `update_day` → `approve` | Proposes a new day, then pauses with `interrupt()` until the user approves or rejects | yes, structured output |

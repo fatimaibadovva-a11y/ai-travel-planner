@@ -6,7 +6,7 @@ parse_request (LLM, structured)
    ├─ intent=other ───────────► final
    └─ intent=plan ► planner ⇄ tools (get_weather, search_places, distance)
                     ► finalize_plan (structured TripPlan; unknown place_ids rejected)
-                    ► improve_plan (code: indoor places on bad-weather days)
+                    ► improve_plan (code: indoor places on bad-weather days, route)
                     ► compute (code: estimate_cost, validate_budget)
                     ├─ over budget and fix_round < MAX ► fixer (code + search_places) ► compute
                     └─ else ► final (LLM writes the answer from structured data)
@@ -48,6 +48,7 @@ from travel_planner.agent.prompts import PROMPT_VERSION, get_parse_prompt, get_s
 from travel_planner.agent.schedule import (
     build_schedule,
     hotel_price,
+    optimize_route,
     outdoor_attractions,
     weather_issues,
 )
@@ -503,7 +504,7 @@ def build_graph(  # noqa: C901 - one closure per node keeps the wiring readable 
         return update
 
     def improve_plan(state: AgentState) -> dict[str, Any]:
-        """Swap outdoor attractions on bad-weather days for unused indoor ones of the same city."""
+        """Bad-weather days: outdoor attractions → unused indoor ones. Then shorten the route."""
         language = _use_request_language(state)
         trip, plan = _trip(state), _plan(state)
         places = _load_places(plan.place_ids())
@@ -515,7 +516,7 @@ def build_graph(  # noqa: C901 - one closure per node keeps the wiring readable 
             for place in outdoor_attractions(day, places)
         ]
         if not outdoor:
-            return {}
+            return {"plan": optimize_route(plan, places).model_dump(mode="json")}
         result = search_places.invoke(
             {
                 "city": trip.city,
@@ -537,6 +538,7 @@ def build_graph(  # noqa: C901 - one closure per node keeps the wiring readable 
             plan = _swap_place(plan, current.place_id, new["place_id"])
             allowed.add(new["place_id"])
             changes.append(f"attraction: {current.display_name(language)} → {new['name']}")
+        plan = optimize_route(plan, _load_places(plan.place_ids()))
         return {
             "plan": plan.model_dump(mode="json"),
             "weather_log": changes,
@@ -638,6 +640,8 @@ def build_graph(  # noqa: C901 - one closure per node keeps the wiring readable 
                             f"restaurant: {current.display_name(language)} → {alt['name']}"
                         )
                         break
+        if changes:  # the new places may need another order
+            plan = optimize_route(plan, _load_places(plan.place_ids()))
         return {
             "plan": plan.model_dump(mode="json"),
             "fix_round": state.get("fix_round", 0) + 1,
@@ -686,6 +690,9 @@ def build_graph(  # noqa: C901 - one closure per node keeps the wiring readable 
                     for k, i in enumerate(choice.items)
                 ),
             )
+            changed_plan = plan.model_copy(update={"days": (new_day,)})
+            places = _load_places(changed_plan.place_ids())
+            new_day = optimize_route(changed_plan, places).days[0]
         except ValueError as exc:
             return {"errors": [f"Could not change day {number}: {exc}"]}
         names = {c["place_id"]: c["name"] for c in candidates}

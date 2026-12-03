@@ -11,14 +11,17 @@ from typing import Any
 
 from travel_planner.domain import (
     DayPlan,
+    GeoPoint,
     IndoorOutdoor,
     Place,
+    PlanItem,
     Severity,
     TimeSlot,
     TripPlan,
     ValidationIssue,
 )
 from travel_planner.tools.cost import CostEstimate, group_price, hotel_rooms
+from travel_planner.tools.distance import haversine_km
 
 DAY_START = 9 * 60 + 30
 LUNCH = 13 * 60
@@ -117,6 +120,62 @@ def weather_icon(code: int) -> str:
         if code <= limit:
             return icon
     return "🌧️" if code <= 82 else "🌨️" if code <= 86 else "⛈️"
+
+
+def optimize_day(day: DayPlan, places: Mapping[int, Place], hotel: Place | None) -> DayPlan:
+    """Visit the stops between the meals in nearest-neighbour order (straight-line distance).
+
+    Restaurants keep their position, so lunch and dinner stay where they were, and places never move
+    across a meal. The first stop is the one nearest to the hotel; without a hotel it is kept. Time
+    slots belong to the position. Nearest neighbour can be worse than the planner's order; then the
+    planner's order is kept.
+    """
+    before = [item.place_id for item in day.ordered_items]
+    here: GeoPoint | None = hotel.location if hotel else None
+    after: list[int] = []
+    segment: list[int] = []
+
+    def visit_segment() -> None:
+        nonlocal here
+        while segment:
+            start = here
+            chosen = (
+                segment[0]
+                if start is None
+                else min(segment, key=lambda pid: haversine_km(start, places[pid].location))
+            )
+            segment.remove(chosen)
+            after.append(chosen)
+            here = places[chosen].location
+
+    for place_id in before:
+        if places[place_id].category != "restaurant":
+            segment.append(place_id)
+            continue
+        visit_segment()
+        after.append(place_id)
+        here = places[place_id].location
+    visit_segment()
+
+    def length(ids: list[int]) -> float:
+        points = ([hotel.location] if hotel else []) + [places[pid].location for pid in ids]
+        return sum(haversine_km(a, b) for a, b in zip(points, points[1:], strict=False))
+
+    if length(after) >= length(before):
+        return day
+    return DayPlan(
+        day_number=day.day_number,
+        items=tuple(
+            PlanItem(place_id=pid, day=day.day_number, order=k, time_slot=item.time_slot)
+            for k, (pid, item) in enumerate(zip(after, day.ordered_items, strict=True))
+        ),
+    )
+
+
+def optimize_route(plan: TripPlan, places: Mapping[int, Place]) -> TripPlan:
+    hotel = places[plan.hotel_place_id] if plan.hotel_place_id else None
+    days = tuple(optimize_day(day, places, hotel) for day in plan.days)
+    return plan.model_copy(update={"days": days})
 
 
 def meal_anchors(stops: list[tuple[Place, TimeSlot]]) -> dict[int, int]:
