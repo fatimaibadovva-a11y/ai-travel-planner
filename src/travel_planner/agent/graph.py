@@ -156,6 +156,17 @@ NO_CITY_TEXT = {
         "known": "I can plan a trip to these cities: {known}. Which one would you like?",
     },
 }
+CAPABILITIES = {
+    "can": [
+        "plan a day-by-day trip from the city, start date, number of days, travelers and budget",
+        "use the real weather forecast (Open-Meteo)",
+        "calculate the costs, check the budget and look for cheaper places",
+        "change a single day of the plan, after the user approves it",
+    ],
+    "cannot": ["book, reserve or pay for anything (flights, hotels, tickets)"],
+    "note": "Prices are sample estimates.",
+}
+"""Given to the final answer for general questions (intent "other"), with the known cities."""
 CITY_SUFFIXES = ("ya", "yə", "a", "ə", "da", "də", "dan", "dən")
 """Azerbaijani case endings the model may leave on a city name, e.g. "Gəncəyə"."""
 LIMIT_TEXT = {
@@ -822,6 +833,17 @@ def build_graph(  # noqa: C901 - one closure per node keeps the wiring readable 
             return {"final_answer": text, "messages": [AIMessage(text)]}
         language = state.get("language", "en")
         data = describe_state(state)
+        other_note = ""
+        if state.get("intent") == "other":
+            with open_db() as conn:
+                data["known_cities"] = known_cities(conn, language)
+            data["capabilities"] = CAPABILITIES
+            other_note = (
+                "The intent is 'other': answer the user's question (request) from this data only. "
+                "If they ask what you can do or which cities you can plan, list capabilities or "
+                "all known_cities. Never invent cities. If they ask for something you cannot do, "
+                "say so and explain what you can do instead. "
+            )
         weather_note = (
             "Mention the places in weather_log: they were swapped because of bad weather. "
             if data.get("weather_log")
@@ -840,8 +862,9 @@ def build_graph(  # noqa: C901 - one closure per node keeps the wiring readable 
                 "and repeat schedule_warnings if there are any. "
                 + weather_note
                 + "Say that prices are sample estimates. If the budget is exceeded, "
-                "explain why and suggest a bigger budget, fewer days or cheaper options. If "
-                "intent is 'other', explain what you can and cannot do.\n\nDATA (JSON):\n"
+                "explain why and suggest a bigger budget, fewer days or cheaper options. "
+                + other_note
+                + "\n\nDATA (JSON):\n"
                 + json.dumps(data, ensure_ascii=False, default=str)
             ),
         ]

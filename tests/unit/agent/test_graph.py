@@ -22,7 +22,10 @@ from langgraph.types import Command
 
 from tests.conftest import METEO, OSRM, use_seeded_env
 from tests.unit.agent.fake_llm import ScriptedLLM, tool_call
+from travel_planner import api
 from travel_planner.agent.graph import build_graph, graph_config
+from travel_planner.db.connection import connect
+from travel_planner.db.repositories import CityRepository
 from travel_planner.domain import TripPlan
 
 TODAY = date.today()
@@ -281,6 +284,48 @@ def test_unavailable_city_stops_before_the_planner_and_lists_the_known_cities(
     assert state["tool_calls"] == 0 and state.get("plan") is None
     assert not (env.parent / "logs" / "agent.jsonl").exists()  # no tool ran at all
     assert len(llm.seen) == 1
+
+
+@pytest.mark.parametrize(
+    ("language", "question"),
+    [
+        ("az", "hansı şəhərləri planlaya bilirsən?"),
+        ("en", "which cities can you plan?"),
+        ("en", "Book me a flight from London to Baku for tomorrow and pay with my card."),
+    ],
+)
+def test_general_question_gets_the_cities_and_capabilities_without_tools(
+    env: Path, monkeypatch: pytest.MonkeyPatch, language: str, question: str
+) -> None:
+    no_trip = dict.fromkeys(("city", "start_date", "days", "travelers", "budget", "currency"))
+    llm = ScriptedLLM(
+        chat=[AIMessage("ANSWER")],
+        structured={"ParsedRequest": [parsed(intent="other", language=language, **no_trip)]},
+    )
+    graph = build_graph(llm, InMemorySaver(), today=lambda: TODAY)
+    monkeypatch.setattr(api, "get_graph", lambda *args: graph)
+
+    result = api.final_result(api.plan_trip(question, "t1"))
+
+    assert (result["status"], result["answer"]) == ("done", "ANSWER")
+    assert not (env.parent / "logs" / "agent.jsonl").exists()  # no tool ran
+    assert len(llm.seen) == 2  # parse_request and final: no extra LLM call
+    prompt = str(llm.seen[-1][-1].content)
+    with connect(env) as conn:
+        cities = CityRepository(conn).list_with_places()
+    assert len(cities) >= 3
+    assert all(city.display_name(language) in prompt for city in cities)
+    assert "Tiflis" not in prompt and "Tbilisi" not in prompt  # no places there
+    assert "book, reserve or pay" in prompt and "Never invent cities" in prompt
+
+
+def test_plan_answers_do_not_get_the_general_question_data() -> None:
+    llm = planning_llm()
+
+    run(llm, "2 günlük Bakı səfəri")
+
+    prompt = str(llm.seen[-1][-1].content)
+    assert "known_cities" not in prompt and "capabilities" not in prompt
 
 
 def test_unknown_city_is_not_remembered_for_the_next_message() -> None:
