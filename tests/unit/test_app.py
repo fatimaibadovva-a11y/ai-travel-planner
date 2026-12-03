@@ -162,6 +162,31 @@ def test_approval_buttons_appear_while_a_day_change_waits() -> None:
     assert "səhər: Carpet Museum" in "".join(w.value for w in app.warning)
 
 
+@pytest.mark.parametrize(
+    ("ui_lang", "request_lang", "text"),
+    [
+        ("az", "az", "Daha ucuz alternativ tapılmadı"),
+        ("az", "en", "No cheaper alternative found"),  # the request language wins
+    ],
+)
+def test_exhausted_fixer_explains_why_nothing_changed(
+    ui_lang: str, request_lang: str, text: str
+) -> None:
+    app = AppTest.from_file(str(APP), default_timeout=60)
+    app.session_state["ui_lang"] = ui_lang
+    app.session_state["messages"] = MESSAGES
+    app.session_state["result"] = {
+        **RESULT,
+        "language": request_lang,
+        "data": {**RESULT["data"], "fix_round": 1, "fix_log": []},
+    }
+    app.run()
+
+    assert not app.exception
+    assert text in all_markdown(app) and "Four Seasons → Mirage Inn" not in all_markdown(app)
+    assert text not in all_markdown(run_app(ui_lang))  # a filled fix_log keeps its list
+
+
 # --- online demo ---------------------------------------------------------------------------------
 
 

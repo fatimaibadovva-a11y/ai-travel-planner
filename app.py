@@ -76,6 +76,10 @@ TEXTS: dict[str, dict[str, Any]] = {
         "over": "Büdcəni aşır",
         "weather_swaps": "Pis hava üçün dəyişdirilən yerlər: {n}",
         "fixes": "Büdcə düzəlişi: {n} raund",
+        "no_fix": (
+            "Daha ucuz alternativ tapılmadı: seçilmiş yerlər artıq ən ucuz variantlardır. "
+            "Plan büdcəni aşır."
+        ),
         "columns": {
             "time": "vaxt",
             "name": "yer",
@@ -181,6 +185,10 @@ TEXTS: dict[str, dict[str, Any]] = {
         "over": "Over budget",
         "weather_swaps": "Places swapped because of bad weather: {n}",
         "fixes": "Budget fixes: {n} round(s)",
+        "no_fix": (
+            "No cheaper alternative found: the chosen places are already the cheapest options. "
+            "The plan is over budget."
+        ),
         "columns": {
             "time": "time",
             "name": "place",
@@ -375,8 +383,11 @@ def show_steps(steps: list[str], lang: str) -> None:
             st.markdown("\n".join(f"{i}. {step_text(k, lang)}" for i, k in enumerate(steps, 1)))
 
 
-def show_plan(data: dict[str, Any], lang: str) -> None:
-    """Hotel, one tab per day with the weather, then costs and the budget check."""
+def show_plan(data: dict[str, Any], lang: str, request_lang: str) -> None:
+    """Hotel, one tab per day with the weather, then costs and the budget check.
+
+    ``lang`` is the interface language, ``request_lang`` the language of the user's request.
+    """
     t = TEXTS[lang]
     columns = t["columns"]
     plan = data.get("plan")
@@ -476,7 +487,7 @@ def show_plan(data: dict[str, Any], lang: str) -> None:
                     f"- {translate_prefix(line, t['categories'])}"
                     for line in data.get("fix_log", [])
                 )
-                or "—"
+                or TEXTS[request_lang]["no_fix"]  # the fixer found nothing cheaper
             )
     st.caption(t["sample_note"])
 
@@ -556,7 +567,7 @@ for index, message in enumerate(messages):
                 send(api.approve_update(thread, True, model_key), T["you_approved"], lang)
             if reject_col.button(T["reject"]):
                 send(api.approve_update(thread, False, model_key), T["you_rejected"], lang)
-        show_plan(data, lang)
+        show_plan(data, lang, result.get("language") or lang)
 
 has_plan = bool(result and (result.get("data") or {}).get("plan"))
 typed = st.chat_input(T["chat_placeholder_plan"] if has_plan else T["chat_placeholder"])
