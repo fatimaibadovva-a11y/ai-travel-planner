@@ -1,6 +1,12 @@
 [
   {
     "city_id": 1,
+    "name": "Mirage Inn",
+    "name_az": "Miraj Inn",
+    "reason": "OSM name mixes the brand word 'Inn' with a dotted capital ('Miraj İnn')"
+  },
+  {
+    "city_id": 1,
     "name": "Palace of the Shirvanshahs",
     "name_az": "Şirvanşahlar Sarayı",
     "reason": "OSM name has the city appended ('Şirvanşahlar Sarayı Bakı')"

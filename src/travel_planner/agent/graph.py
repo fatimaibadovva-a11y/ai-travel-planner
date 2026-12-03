@@ -43,18 +43,18 @@ from pydantic import BaseModel, Field, ValidationError
 from travel_planner.agent.limits import Limits, load_limits
 from travel_planner.agent.llm import structured_output_kwargs
 from travel_planner.agent.prompts import PROMPT_VERSION, get_parse_prompt, get_system_prompt
+from travel_planner.agent.schedule import build_schedule, hotel_price
 from travel_planner.agent.state import AgentState, TripInfo
 from travel_planner.db.repositories import PlaceRepository
 from travel_planner.domain import DayPlan, Place, PlanItem, TimeSlot, TripPlan
 from travel_planner.tools._base import current_language, open_db
-from travel_planner.tools.cost import estimate_cost, validate_budget
+from travel_planner.tools.cost import CostEstimate, estimate_cost, validate_budget
 from travel_planner.tools.places import search_places
 from travel_planner.tools.plan_update import UpdateTripDayInput, replace_day
 from travel_planner.tools.registry import LLM_TOOLS
 
 MAX_PLAN_ATTEMPTS = 2
 LANGUAGE_NAMES = {"az": "Azerbaijani", "en": "English"}
-FREE_TEXT = {"az": "pulsuz", "en": "free"}
 
 # --- structured LLM outputs ----------------------------------------------------------------------
 
@@ -209,13 +209,6 @@ def _use_request_language(state: AgentState) -> str:
     language = state.get("language") or "en"
     current_language.set(language)
     return language
-
-
-def price_text(place: Place, language: str) -> str:
-    """E.g. "5-10 AZN", or "pulsuz" / "free" when the place costs nothing."""
-    if place.is_free:
-        return FREE_TEXT.get(language, FREE_TEXT["en"])
-    return f"{place.estimated_price_min}-{place.estimated_price_max} {place.currency}"
 
 
 def _bad_weather_days(state: AgentState, plan: TripPlan) -> set[int]:
@@ -669,10 +662,14 @@ def build_graph(  # noqa: C901 - one closure per node keeps the wiring readable 
             HumanMessage(
                 f"Write the final answer for the user in {LANGUAGE_NAMES[language]}, using only "
                 "the data below. Copy every number exactly; do not calculate anything. Copy place "
-                "names exactly as written in the data and never translate them. Say that "
-                "prices are sample estimates. If the budget is exceeded, explain why and suggest a "
-                "bigger budget, fewer days or cheaper options. If intent is 'other', explain what "
-                "you can and cannot do.\n\nDATA (JSON):\n"
+                "names exactly as written in the data and never translate them. For each day in "
+                "plan.days write its header, then every entry of items in the given order on its "
+                "own line (time, name, price; travel legs too), then day_total. Copy times, names "
+                "and prices exactly and never add descriptions of places. Give the hotel with its "
+                "price, the trip total and the budget result, and repeat schedule_warnings if "
+                "there are any. Say that prices are sample estimates. If the budget is exceeded, "
+                "explain why and suggest a bigger budget, fewer days or cheaper options. If "
+                "intent is 'other', explain what you can and cannot do.\n\nDATA (JSON):\n"
                 + json.dumps(data, ensure_ascii=False, default=str)
             ),
         ]
@@ -781,30 +778,41 @@ def describe_state(state: AgentState) -> dict[str, Any]:
         plan = TripPlan.model_validate(state["plan"])
         places = _load_places(plan.place_ids())
 
-        def describe(place_id: int) -> dict[str, Any]:
-            p = places[place_id]
-            return {
-                "name": p.display_name(language),
-                "category": p.category,
-                "indoor_outdoor": p.indoor_outdoor.value,
-                "price_range": price_text(p, language),
-            }
-
-        data["plan"] = {
-            "hotel": describe(plan.hotel_place_id) if plan.hotel_place_id else None,
-            "days": [
+        trip = TripInfo.model_validate(state.get("trip") or {})
+        hotel = places[plan.hotel_place_id] if plan.hotel_place_id and plan.nights else None
+        if state.get("cost"):
+            cost = CostEstimate.model_validate(state["cost"])
+            travelers = trip.travelers or 1
+            days, issues = build_schedule(
+                plan, places, travelers, cost, state.get("weather"), language
+            )
+            if issues:
+                data["schedule_warnings"] = [issue.message for issue in issues]
+            price = hotel_price(hotel, travelers, cost.currency, language) if hotel else ""
+        else:  # the cost could not be computed (see errors): places only, no times or prices
+            price = ""
+            days = [
                 {
                     "day_number": day.day_number,
                     "date": (plan.start_date + timedelta(days=day.day_number - 1)).isoformat(),
                     "items": [
-                        {"time_slot": i.time_slot.value, **describe(i.place_id)}
+                        {
+                            "name": places[i.place_id].display_name(language),
+                            "category": places[i.place_id].category,
+                            "indoor_outdoor": places[i.place_id].indoor_outdoor.value,
+                        }
                         for i in day.ordered_items
                     ],
                 }
                 for day in plan.days
-            ],
+            ]
+        data["plan"] = {
+            "hotel": {"name": hotel.display_name(language), "price": price} if hotel else None,
+            "days": days,
         }
     for key in ("weather", "cost", "budget_check", "fix_round", "fix_log", "update_approved"):
         if state.get(key) is not None:
             data[key] = state.get(key)
+    if "cost" in data:  # the per-day numbers are already in plan.days
+        data["cost"] = {k: v for k, v in data["cost"].items() if k != "days"}
     return data

@@ -13,18 +13,20 @@ RESULT = {
     "data": {
         "trip": {"budget": "800.00"},
         "plan": {
-            "hotel": {"name": "Mirage Inn", "price_range": "60-80 AZN"},
+            "hotel": {"name": "Mirage Inn", "price": "~80 AZN / gecə"},
             "days": [
                 {
                     "day_number": 1,
                     "date": "2026-12-12",
+                    "header": "12 dekabr 2026, şənbə · ☀️ maks. 9.2° / min. 1.0°",
+                    "day_total": "~135.00 AZN",
                     "items": [
                         {
-                            "time_slot": "morning",
+                            "time": "09:30–10:30",
                             "name": "Maiden Tower",
                             "category": "attraction",
                             "indoor_outdoor": "mixed",
-                            "price_range": "10-15 AZN",
+                            "price": "~30 AZN (2 nəfər)",
                         }
                     ],
                 }
@@ -103,6 +105,8 @@ def test_chat_shows_messages_steps_and_the_plan_in_azerbaijani() -> None:
     text = all_markdown(app)
     assert "Plan hazırdır." in text
     assert "otel: Four Seasons → Mirage Inn" in text
+    assert "12 dekabr 2026, şənbə" in text and "Günün cəmi: ~135.00 AZN" in text
+    assert {m.label: m.value for m in app.metric}["Qalır"] == "585 AZN"
     assert "Hava proqnozu alınır (Open-Meteo)" in text
     assert app.chat_input[0].placeholder.startswith("Sual verin")
 

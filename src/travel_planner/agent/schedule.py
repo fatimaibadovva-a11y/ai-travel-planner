@@ -1,0 +1,227 @@
+"""The concrete day schedule: times, travel legs, group prices and day totals.
+
+Everything here is computed in Python from the plan and the cost estimate. The UI tabs and the final
+answer both show these rows, so their numbers are always the same. Texts use the request language.
+"""
+
+from collections.abc import Mapping
+from datetime import date, timedelta
+from decimal import Decimal
+from typing import Any
+
+from travel_planner.domain import Place, Severity, TimeSlot, TripPlan, ValidationIssue
+from travel_planner.tools.cost import CostEstimate, group_price, hotel_rooms
+
+DAY_START = 9 * 60 + 30
+LUNCH = 13 * 60
+DINNER = 19 * 60
+DAY_END = 22 * 60
+
+TEXT = {
+    "az": {
+        "free": "pulsuz",
+        "people": "{n} nəfər",
+        "per_night": "gecə",
+        "leg": "Taksi: {km} km, {min} dəq",
+        "approximate": " (təxmini, düz xətt)",
+        "other_meals": "Digər yeməklər (cədvəldən kənar): {n}",
+        "temp": "maks. {max}° / min. {min}°",
+        "no_forecast": "hava proqnozu yoxdur",
+        "late": "Gün {n} saat 22:00-dan sonra bitir ({end}).",
+    },
+    "en": {
+        "free": "free",
+        "people": "{n} people",
+        "per_night": "night",
+        "leg": "Taxi: {km} km, {min} min",
+        "approximate": " (approximate, straight line)",
+        "other_meals": "Other meals (not scheduled): {n}",
+        "temp": "max {max}° / min {min}°",
+        "no_forecast": "no weather forecast",
+        "late": "Day {n} ends after 22:00 ({end}).",
+    },
+}
+WEEKDAYS = {
+    "az": (
+        "bazar ertəsi",
+        "çərşənbə axşamı",
+        "çərşənbə",
+        "cümə axşamı",
+        "cümə",
+        "şənbə",
+        "bazar",
+    ),
+    "en": ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"),
+}
+MONTHS = {
+    "az": [
+        "yanvar",
+        "fevral",
+        "mart",
+        "aprel",
+        "may",
+        "iyun",
+        "iyul",
+        "avqust",
+        "sentyabr",
+        "oktyabr",
+        "noyabr",
+        "dekabr",
+    ],
+    "en": [
+        "January",
+        "February",
+        "March",
+        "April",
+        "May",
+        "June",
+        "July",
+        "August",
+        "September",
+        "October",
+        "November",
+        "December",
+    ],
+}
+
+
+def clock(minutes: int) -> str:
+    return f"{minutes // 60 % 24:02d}:{minutes % 60:02d}"
+
+
+def price_label(amount: Decimal, currency: str, language: str, travelers: int | None = None) -> str:
+    """E.g. "~24 AZN (2 nəfər)", or "pulsuz" / "free" for 0."""
+    if amount == 0:
+        return TEXT[language]["free"]
+    number = f"{amount:.0f}" if amount == amount.to_integral_value() else f"{amount:.2f}"
+    text = f"~{number} {currency}"
+    if travelers is None:
+        return text
+    people = "1 person" if (language, travelers) == ("en", 1) else TEXT[language]["people"]
+    return f"{text} ({people.format(n=travelers)})"
+
+
+def weather_icon(code: int) -> str:
+    """Icon for a WMO weather code (Open-Meteo)."""
+    for limit, icon in ((0, "☀️"), (2, "🌤️"), (3, "☁️"), (48, "🌫️"), (67, "🌧️"), (77, "🌨️")):
+        if code <= limit:
+            return icon
+    return "🌧️" if code <= 82 else "🌨️" if code <= 86 else "⛈️"
+
+
+def meal_anchors(stops: list[tuple[Place, TimeSlot]]) -> dict[int, int]:
+    """Earliest start per stop index: lunch 13:00, dinner 19:00.
+
+    A morning restaurant that opens the day is breakfast and has none. Of the others, with two or
+    more the first is lunch and the last is dinner; with one, its time slot decides.
+    """
+    meals = [
+        (i, slot)
+        for i, (place, slot) in enumerate(stops)
+        if place.category == "restaurant" and not (i == 0 and slot is TimeSlot.MORNING)
+    ]
+    if len(meals) == 1:
+        index, slot = meals[0]
+        return {index: DINNER if slot is TimeSlot.EVENING else LUNCH}
+    return {meals[0][0]: LUNCH, meals[-1][0]: DINNER} if meals else {}
+
+
+def build_schedule(
+    plan: TripPlan,
+    places: Mapping[int, Place],
+    travelers: int,
+    cost: CostEstimate,
+    weather: Mapping[str, Any] | None,
+    language: str,
+) -> tuple[list[dict[str, Any]], list[ValidationIssue]]:
+    """One dict per day (header, rows, total) plus an issue for every day that runs past 22:00."""
+    text = TEXT[language]
+    forecasts = {d["date"]: d for d in (weather or {}).get("days", [])}
+    days: list[dict[str, Any]] = []
+    issues: list[ValidationIssue] = []
+    for day, day_cost in zip(plan.days, cost.days, strict=True):
+        stops = [(places[i.place_id], i.time_slot) for i in day.ordered_items]
+        anchors = meal_anchors(stops)
+        rows: list[dict[str, Any]] = []
+        now = DAY_START
+        for index, (place, _) in enumerate(stops):
+            if index:
+                leg = day_cost.legs[index - 1]
+                name = text["leg"].format(km=leg.distance_km, min=leg.duration_min)
+                rows.append(
+                    {
+                        "time": f"{clock(now)}–{clock(now + leg.duration_min)}",
+                        "name": name + (text["approximate"] if leg.approximate else ""),
+                        "category": "leg",
+                        "indoor_outdoor": "",
+                        "price": price_label(leg.amount, cost.currency, language),
+                    }
+                )
+                now += leg.duration_min
+            start = max(now, anchors.get(index, 0))
+            now = start + place.estimated_visit_duration_min
+            rows.append(
+                {
+                    "time": f"{clock(start)}–{clock(now)}",
+                    "name": place.display_name(language),
+                    "category": place.category,
+                    "indoor_outdoor": place.indoor_outdoor.value,
+                    # A hotel is paid per night, not per visit.
+                    "price": ""
+                    if place.category == "hotel"
+                    else price_label(
+                        group_price(place, travelers), cost.currency, language, travelers
+                    ),
+                }
+            )
+        if day_cost.other_meals:
+            rows.append(
+                {
+                    "time": "",
+                    "name": text["other_meals"].format(n=day_cost.other_meals),
+                    "category": "other_meals",
+                    "indoor_outdoor": "",
+                    "price": price_label(
+                        day_cost.other_meals_amount, cost.currency, language, travelers
+                    ),
+                }
+            )
+        if now > DAY_END:
+            issues.append(
+                ValidationIssue(
+                    code="day_ends_late",
+                    message=text["late"].format(n=day.day_number, end=clock(now)),
+                    severity=Severity.WARNING,
+                    day_number=day.day_number,
+                )
+            )
+        day_date = plan.start_date + timedelta(days=day.day_number - 1)
+        days.append(
+            {
+                "day_number": day.day_number,
+                "date": day_date.isoformat(),
+                "header": day_header(day_date, forecasts.get(day_date.isoformat()), language),
+                "items": rows,
+                "day_total": f"~{day_cost.total} {cost.currency}",
+            }
+        )
+    return days, issues
+
+
+def day_header(day_date: date, forecast: Mapping[str, Any] | None, language: str) -> str:
+    """E.g. "12 dekabr 2026, şənbə · 🌤️ maks. 9.2° / min. 1.0°"."""
+    weekday, month = WEEKDAYS[language][day_date.weekday()], MONTHS[language][day_date.month - 1]
+    day = f"{day_date.day} {month} {day_date.year}"
+    title = f"{day}, {weekday}" if language == "az" else f"{weekday}, {day}"
+    if forecast is None:
+        return f"{title} · {TEXT[language]['no_forecast']}"
+    temperature = TEXT[language]["temp"].format(
+        max=forecast["temp_max_c"], min=forecast["temp_min_c"]
+    )
+    return f"{title} · {weather_icon(forecast['weather_code'])} {temperature}"
+
+
+def hotel_price(hotel: Place, travelers: int, currency: str, language: str) -> str:
+    """E.g. "~80 AZN / gecə" for all rooms of the group."""
+    nightly = hotel.estimated_price_max * hotel_rooms(travelers)
+    return f"{price_label(nightly, currency, language)} / {TEXT[language]['per_night']}"

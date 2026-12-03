@@ -299,7 +299,7 @@ def test_names_and_free_prices_follow_the_request_language(
     items = {i["name"]: i for d in describe_state(state)["plan"]["days"] for i in d["items"]}
     assert any(name.startswith(palace) for name in items), list(items)
     fountains = "Fəvvarələr Meydanı" if language == "az" else "Fountains Square"
-    assert items[fountains]["price_range"] == free
+    assert items[fountains]["price"] == free
     final_prompt = str(llm.seen[-1][-1].content)  # data the LLM writes the answer from
-    assert palace in final_prompt and f'"price_range": "{free}"' in final_prompt
+    assert palace in final_prompt and f'"price": "{free}"' in final_prompt
     assert "never translate them" in final_prompt

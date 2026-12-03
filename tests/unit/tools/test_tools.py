@@ -14,6 +14,7 @@ from travel_planner.domain import DayPlan, Place, PlanItem, TripPlan
 from travel_planner.tools.cost import (
     BudgetCheck,
     CostItem,
+    LegDistance,
     ValidateBudgetInput,
     calculate_cost,
     check_budget,
@@ -165,7 +166,7 @@ def test_estimate_cost_with_known_numbers() -> None:
         two_day_plan(),
         travelers=3,
         places=places,
-        legs={(2, 3): (Decimal("5"), False)},
+        legs={(2, 3): LegDistance(Decimal("5"), 10, False)},
         city_restaurants=[],
         meals_per_day=3,
         taxi_price_per_km=Decimal("0.8"),

@@ -2,17 +2,20 @@
 
 Cost rules (sample data, all amounts are estimates):
 - accommodation = hotel price_max × nights × rooms, one room per 2 travelers (rounded up)
-- meals = average restaurant price_max × travelers × MEALS_PER_DAY × days
-  (restaurants in the plan; if none, all restaurants of the city)
+- meals, per day = price_max × travelers for each restaurant in the plan, plus the remaining meals
+  (up to MEALS_PER_DAY) at that day's average restaurant price (if none, the city average)
 - activities = price_max × travelers for every attraction in the plan
-- transport = road km between consecutive places of each day × TAXI_PRICE_PER_KM
+- transport = road km between consecutive places of each day × TAXI_PRICE_PER_KM, rounded per leg
+
+Every amount is worked out per day, so day totals + accommodation = trip total exactly, and changing
+one day never changes the cost of another day.
 """
 
 import math
 import sqlite3
 from collections.abc import Callable, Mapping
 from decimal import ROUND_HALF_UP, Decimal
-from typing import Any, Literal
+from typing import Any, Literal, NamedTuple
 
 from langchain_core.tools import tool
 from pydantic import BaseModel, Field
@@ -40,6 +43,25 @@ class CostItem(BaseModel):
     place_id: int | None = None
 
 
+class LegCost(BaseModel):
+    """Taxi ride between two consecutive stops of one day."""
+
+    distance_km: Decimal
+    duration_min: int
+    approximate: bool
+    amount: Decimal
+
+
+class DayCost(BaseModel):
+    day_number: int
+    legs: list[LegCost]
+    other_meals: int
+    """Meals of the day that are not a restaurant in the plan (e.g. breakfast)."""
+
+    other_meals_amount: Decimal
+    total: Decimal
+
+
 class CostEstimate(BaseModel):
     accommodation: Decimal
     meals: Decimal
@@ -50,14 +72,53 @@ class CostEstimate(BaseModel):
     is_estimate: bool = True
     transport_approximate: bool = False
     items: list[CostItem]
+    days: list[DayCost]
 
 
 Leg = tuple[int, int]
-LegDistance = tuple[Decimal, bool]  # (km, approximate)
+
+
+class LegDistance(NamedTuple):
+    km: Decimal
+    minutes: int
+    approximate: bool
+
+
+COST_TEXT = {
+    "az": {
+        "hotel": "{name}: {nights} gecə × {rooms} otaq",
+        "meals": "{meals} yemək/gün × {days} gün × {travelers} nəfər",
+        "activity": "{name} × {travelers} nəfər",
+        "taxi": "taksi {km} km × {rate} {currency}/km",
+    },
+    "en": {
+        "hotel": "{name}: {nights} night{s_nights} × {rooms} room{s_rooms}",
+        "meals": "{meals} meals/day × {days} day{s_days} × {travelers} {people}",
+        "activity": "{name} × {travelers} {people}",
+        "taxi": "taxi {km} km × {rate} {currency}/km",
+    },
+}
+
+
+def cost_text(key: str, **values: Any) -> str:
+    """A cost description in the request language."""
+    plurals = {f"s_{k}": "" if v == 1 else "s" for k, v in values.items()}
+    people = "person" if values.get("travelers") == 1 else "people"
+    template = COST_TEXT.get(current_language.get(), COST_TEXT["en"])[key]
+    return template.format(**values, **plurals, people=people)
 
 
 def _money(value: Decimal) -> Decimal:
     return value.quantize(CENT, rounding=ROUND_HALF_UP)
+
+
+def group_price(place: Place, travelers: int) -> Decimal:
+    """Price of one restaurant or attraction visit for the whole group."""
+    return _money(place.estimated_price_max * travelers)
+
+
+def hotel_rooms(travelers: int) -> int:
+    return math.ceil(travelers / 2)
 
 
 def calculate_cost(
@@ -80,7 +141,8 @@ def calculate_cost(
         )
 
     items: list[CostItem] = []
-    rooms = math.ceil(travelers / 2)
+    language = current_language.get()
+    rooms = hotel_rooms(travelers)
     if plan.nights > 0:
         if plan.hotel_place_id is None:
             raise ToolCallError(
@@ -91,56 +153,85 @@ def calculate_cost(
         items.append(
             CostItem(
                 category="accommodation",
-                description=(
-                    f"{hotel.display_name(current_language.get())}: "
-                    f"{plan.nights} nights × {rooms} rooms"
+                description=cost_text(
+                    "hotel", name=hotel.display_name(language), nights=plan.nights, rooms=rooms
                 ),
                 amount=_money(hotel.estimated_price_max * plan.nights * rooms),
                 place_id=hotel.place_id,
             )
         )
 
-    plan_items = [item for day in plan.days for item in day.items]
-    restaurants = [
-        places[i.place_id] for i in plan_items if places[i.place_id].category == "restaurant"
-    ]
-    pool = restaurants or city_restaurants
-    if not pool:
-        raise ToolCallError(ErrorCode.NOT_FOUND, f"No restaurant prices known for {plan.city}.")
-    average = sum((p.estimated_price_max for p in pool), Decimal(0)) / len(pool)
+    activities: list[CostItem] = []
+    days: list[DayCost] = []
+    meals_total = Decimal(0)
+    for day in plan.days:
+        stops = [places[i.place_id] for i in day.ordered_items]
+        restaurants = [p for p in stops if p.category == "restaurant"]
+        pool = restaurants or city_restaurants
+        if not pool:
+            raise ToolCallError(ErrorCode.NOT_FOUND, f"No restaurant prices known for {plan.city}.")
+        average = sum((p.estimated_price_max for p in pool), Decimal(0)) / len(pool)
+        other_meals = max(meals_per_day - len(restaurants), 0)
+        other_meals_amount = _money(average * travelers * other_meals)
+        meals = sum((group_price(p, travelers) for p in restaurants), other_meals_amount)
+        visits = [
+            CostItem(
+                category="activities",
+                description=cost_text(
+                    "activity", name=p.display_name(language), travelers=travelers
+                ),
+                amount=group_price(p, travelers),
+                place_id=p.place_id,
+            )
+            for p in stops
+            if p.category == "attraction"
+        ]
+        day_legs = []
+        for start, end in zip(stops, stops[1:], strict=False):
+            leg = legs[(start.place_id, end.place_id)]
+            day_legs.append(
+                LegCost(
+                    distance_km=leg.km,
+                    duration_min=leg.minutes,
+                    approximate=leg.approximate,
+                    amount=_money(leg.km * taxi_price_per_km),
+                )
+            )
+        days.append(
+            DayCost(
+                day_number=day.day_number,
+                legs=day_legs,
+                other_meals=other_meals,
+                other_meals_amount=other_meals_amount,
+                total=sum((i.amount for i in visits), meals)
+                + sum((leg.amount for leg in day_legs), Decimal(0)),
+            )
+        )
+        meals_total += meals
+        activities += visits
+
+    all_legs = [leg for d in days for leg in d.legs]
+    currency = currencies.pop() if currencies else ""
     items.append(
         CostItem(
             category="meals",
-            description=f"{meals_per_day} meals/day × {len(plan.days)} days × {travelers} "
-            f"travelers at {_money(average)} average",
-            amount=_money(average * travelers * meals_per_day * len(plan.days)),
+            description=cost_text(
+                "meals", meals=meals_per_day, days=len(plan.days), travelers=travelers
+            ),
+            amount=_money(meals_total),
         )
     )
-
-    for item in plan_items:
-        place = places[item.place_id]
-        if place.category == "attraction":
-            items.append(
-                CostItem(
-                    category="activities",
-                    description=f"{place.display_name(current_language.get())} × {travelers}",
-                    amount=_money(place.estimated_price_max * travelers),
-                    place_id=place.place_id,
-                )
-            )
-
-    total_km, approximate = Decimal(0), False
-    for day in plan.days:
-        ordered = day.ordered_items
-        for a, b in zip(ordered, ordered[1:], strict=False):
-            km, approx = legs[(a.place_id, b.place_id)]
-            total_km += km
-            approximate = approximate or approx
+    items += activities
     items.append(
         CostItem(
             category="transport",
-            description=f"taxi {_money(total_km)} km × {taxi_price_per_km}/km",
-            amount=_money(total_km * taxi_price_per_km),
+            description=cost_text(
+                "taxi",
+                km=_money(sum((leg.distance_km for leg in all_legs), Decimal(0))),
+                rate=taxi_price_per_km,
+                currency=currency,
+            ),
+            amount=_money(sum((leg.amount for leg in all_legs), Decimal(0))),
         )
     )
 
@@ -153,20 +244,23 @@ def calculate_cost(
         activities=subtotal("activities"),
         transport=subtotal("transport"),
         total=sum((i.amount for i in items), Decimal(0)),
-        currency=currencies.pop() if currencies else "",
-        transport_approximate=approximate,
+        currency=currency,
+        transport_approximate=any(leg.approximate for leg in all_legs),
         items=items,
+        days=days,
     )
 
 
 def leg_distances(
     plan: TripPlan, measure: Callable[[int, int], LegDistance] | None = None
 ) -> dict[Leg, LegDistance]:
-    """Road km for each consecutive pair of places in a day (OSRM, or labelled fallback)."""
+    """Road km and minutes between consecutive places of a day (OSRM, or labelled fallback)."""
 
     def default_measure(a: int, b: int) -> LegDistance:
         result = measure_distance(DistanceInput(from_place_id=a, to_place_id=b))
-        return Decimal(str(result.distance_km)), result.approximate
+        return LegDistance(
+            Decimal(str(result.distance_km)), math.ceil(result.duration_min), result.approximate
+        )
 
     measure = measure or default_measure
     legs: dict[Leg, LegDistance] = {}

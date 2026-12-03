@@ -46,8 +46,9 @@ Each task ends with: checkbox ticked, row in `docs/PROGRESS.md`, `ruff check . &
 | `update_trip_day` | `plan: TripPlan, day_number: int, new_day: DayPlan` | new `TripPlan` where only `day_number` differs |
 
 - `is_bad_weather` = precipitation probability ≥ 60 % or weather code is rain, snow or thunderstorm.
-- Cost rules (code only): hotel price_max × nights (one room per 2 travelers, rounded up); meals = average restaurant
-  price × travelers × `MEALS_PER_DAY` × days (use plan's restaurants, else city average); activities = price_max × travelers;
+- Cost rules (code only): hotel price_max × nights (one room per 2 travelers, rounded up); meals per
+  day = price_max × travelers for each planned restaurant + the remaining meals (up to `MEALS_PER_DAY`) at that day's
+  average restaurant price (else city average); activities = price_max × travelers;
   transport = total km between consecutive places × `TAXI_PRICE_PER_KM`. Use `Decimal`.
 - Define `TripPlan` / `DayPlan` / `PlanItem` (place_id, day, order, time_slot) in `domain/` if no existing model fits.
 - [x] `tools/registry.py`: list of all tools and `export_schemas()` → `[{name, description, inputSchema}]` (MCP shape).

@@ -10,3 +10,5 @@ read this folder.
   credit error (6/6 passed), 16 cases hit 402.
 - `20261202T142934-model_second-v2.jsonl`: openai/gpt-6-luna, prompt v2: 10 cases finished (10/10 passed),
   12 cases hit 402.
+- `20261203T083607-model_claude-v2.jsonl`: Claude, prompt v2, 3 cases for the day schedule: 2 finished (2/2
+  passed), the day-change case hit the Anthropic error "credit balance is too low".

@@ -53,8 +53,7 @@ TEXTS: dict[str, dict[str, Any]] = {
         "approve": "Təsdiq et",
         "reject": "İmtina",
         "steps": "Agentin addımları",
-        "per_night": "/ gecə",
-        "temp": "🌡️ maks. / min.",
+        "day_total": "Günün cəmi",
         "rain": "🌧️ Yağış ehtimalı",
         "weather": "Hava",
         "weather_bad": "⚠️ pis",
@@ -72,17 +71,23 @@ TEXTS: dict[str, dict[str, Any]] = {
         "over": "Büdcəni aşır",
         "fixes": "Büdcə düzəlişi: {n} raund",
         "columns": {
-            "time_slot": "vaxt",
+            "time": "vaxt",
             "name": "yer",
             "category": "növ",
             "indoor_outdoor": "qapalı/açıq",
-            "price_range": "qiymət",
+            "price": "qiymət",
             "description": "izah",
             "amount": "məbləğ",
             "cost_category": "kateqoriya",
         },
         "slots": {"morning": "səhər", "afternoon": "günorta", "evening": "axşam"},
-        "categories": {"hotel": "otel", "restaurant": "restoran", "attraction": "görməli yer"},
+        "categories": {
+            "hotel": "otel",
+            "restaurant": "restoran",
+            "attraction": "görməli yer",
+            "leg": "yol",
+            "other_meals": "yemək",
+        },
         "indoor": {"indoor": "qapalı", "outdoor": "açıq", "mixed": "qarışıq"},
         "cost_categories": {
             "accommodation": "yaşayış",
@@ -146,8 +151,7 @@ TEXTS: dict[str, dict[str, Any]] = {
         "approve": "Approve",
         "reject": "Reject",
         "steps": "Agent steps",
-        "per_night": "/ night",
-        "temp": "🌡️ max / min",
+        "day_total": "Day total",
         "rain": "🌧️ Chance of rain",
         "weather": "Weather",
         "weather_bad": "⚠️ bad",
@@ -161,21 +165,27 @@ TEXTS: dict[str, dict[str, Any]] = {
         "transport_osrm": "Transport: based on OSRM road distance.",
         "total": "Total",
         "budget": "Budget",
-        "left": "Left",
+        "left": "Remaining",
         "over": "Over budget",
         "fixes": "Budget fixes: {n} round(s)",
         "columns": {
-            "time_slot": "time",
+            "time": "time",
             "name": "place",
             "category": "type",
             "indoor_outdoor": "indoor/outdoor",
-            "price_range": "price",
+            "price": "price",
             "description": "details",
             "amount": "amount",
             "cost_category": "category",
         },
         "slots": {"morning": "morning", "afternoon": "afternoon", "evening": "evening"},
-        "categories": {"hotel": "hotel", "restaurant": "restaurant", "attraction": "attraction"},
+        "categories": {
+            "hotel": "hotel",
+            "restaurant": "restaurant",
+            "attraction": "attraction",
+            "leg": "travel",
+            "other_meals": "meals",
+        },
         "indoor": {"indoor": "indoor", "outdoor": "outdoor", "mixed": "mixed"},
         "cost_categories": {
             "accommodation": "accommodation",
@@ -336,30 +346,35 @@ def show_plan(data: dict[str, Any], lang: str) -> None:
     weather_by_date = {day["date"]: day for day in weather.get("days", [])}
     if plan.get("hotel"):
         hotel = plan["hotel"]
-        st.markdown(f"**🏨 {hotel['name']}** · {hotel['price_range']} {t['per_night']}")
+        st.markdown(f"**🏨 {hotel['name']}** · {hotel['price']}")
 
     tabs = st.tabs([day_label(d["day_number"], lang) for d in plan["days"]])
     for tab, day in zip(tabs, plan["days"], strict=True):
         with tab:
+            st.markdown(f"**{day.get('header', day['date'])}**")
             forecast = weather_by_date.get(day["date"])
             if forecast:
-                c1, c2, c3 = st.columns(3)
-                c1.metric(t["temp"], f"{forecast['temp_max_c']}° / {forecast['temp_min_c']}°")
-                c2.metric(t["rain"], f"{forecast['precipitation_probability'] or 0}%")
-                bad = forecast["is_bad_weather"]
-                c3.metric(t["weather"], t["weather_bad"] if bad else t["weather_ok"])
+                verdict = t["weather_bad"] if forecast["is_bad_weather"] else t["weather_ok"]
+                st.caption(
+                    f"{t['rain']}: {forecast['precipitation_probability'] or 0}% · "
+                    f"{t['weather']}: {verdict}"
+                )
             elif day["date"] in weather.get("out_of_horizon_dates", []):
                 st.info(t["no_forecast"].format(date=day["date"]))
             items = pd.DataFrame(day["items"])
             for column, labels in (
-                ("time_slot", t["slots"]),
                 ("category", t["categories"]),
                 ("indoor_outdoor", t["indoor"]),
             ):
                 if column in items:
                     items[column] = items[column].map(lambda v, m=labels: m.get(v, v))
-            st.dataframe(items.rename(columns=columns), hide_index=True, width="stretch")
-            st.caption(day["date"])
+            st.dataframe(
+                items.rename(columns=columns), hide_index=True, width="stretch", height="content"
+            )
+            if day.get("day_total"):
+                st.markdown(f"**{t['day_total']}: {day['day_total']}**")
+    for warning in data.get("schedule_warnings", []):
+        st.warning(warning)
     if weather:
         st.caption(
             t["weather_source"].format(
@@ -376,9 +391,11 @@ def show_plan(data: dict[str, Any], lang: str) -> None:
         m1.metric(t["total"], f"{cost['total']} {cost['currency']}")
         m2.metric(t["budget"], f"{data.get('trip', {}).get('budget')} {check['currency']}")
         if check["within_budget"]:
-            m3.metric(t["left"], f"{check['remaining']}")
+            m3.metric(t["left"], f"{check['remaining']} {check['currency']}")
         else:
-            m3.metric(t["over"], f"{check['excess']}", delta=f"-{check['excess']}")
+            m3.metric(
+                t["over"], f"{check['excess']} {check['currency']}", delta=f"-{check['excess']}"
+            )
     left, right = st.columns([1, 1])
     category_col, amount_col = columns["cost_category"], columns["amount"]
     totals = pd.DataFrame(

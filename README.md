@@ -125,8 +125,8 @@ docs/                       design, evaluation report, prompt changelog, progres
   can end well below the budget.
 - **LLM prose can be imprecise**: numbers come from code, but the explanatory text is written by the model
   (for example it once wrote "2 nights" for a 2-day trip while the cost table correctly used 1 night).
-- **Cost item descriptions are in English** (for example "3 meals/day × 2 days"): they are
-  written by the cost code, so they stay English in the Azerbaijani interface.
+- **The schedule keeps the planner's order of places**: lunch waits for 13:00 and dinner for 19:00, so a day
+  can have free time, and a long morning can push lunch later. Days that end after 22:00 get a warning.
 - **Short-term memory only** (one conversation thread); no user accounts.
 
 ## Future work
