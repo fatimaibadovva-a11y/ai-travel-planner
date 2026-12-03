@@ -1050,6 +1050,8 @@ def build_graph(  # noqa: C901 - one closure per node keeps the wiring readable 
         data = describe_state(state)
         other_note = ""
         if state.get("intent") == "other":
+            # A short text answer: the plan kept in the thread is not part of it.
+            data = {key: data[key] for key in ("intent", "request", "trip", "errors")}
             with open_db() as conn:
                 data["known_cities"] = known_cities(conn, language)
             data["capabilities"] = CAPABILITIES

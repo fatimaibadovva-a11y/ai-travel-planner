@@ -210,6 +210,7 @@ def _no_graph(thread_id: str, run_id: str, exc: Exception) -> dict[str, Any]:
     code = _report(run_id, thread_id, exc)
     return {
         "status": "error",
+        "intent": None,
         "answer": f"{ERROR_TEXT['az']} · {ERROR_TEXT['en']} ({code})",  # language not known yet
         "language": "az",
         "thread_id": thread_id,
@@ -259,6 +260,7 @@ def _result(
 
     return {
         "status": status,
+        "intent": values.get("intent"),
         "answer": answer,
         "language": language,
         "thread_id": thread_id,

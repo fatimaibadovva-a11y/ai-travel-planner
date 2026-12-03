@@ -26,6 +26,7 @@ def demo_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 RESULT = {
     "status": "done",
+    "intent": "plan",
     "answer": "Plan hazırdır.",
     "pending_approval": None,
     "data": {
@@ -223,6 +224,31 @@ def test_exhausted_fixer_explains_why_nothing_changed(
     assert not app.exception
     assert text in all_markdown(app) and "Four Seasons → Mirage Inn" not in all_markdown(app)
     assert text not in all_markdown(run_app(ui_lang))  # a filled fix_log keeps its list
+
+
+@pytest.mark.parametrize(
+    ("intent", "status", "shown"),
+    [
+        ("plan", "done", True),
+        ("update_day", "done", True),
+        ("update_day", "needs_approval", True),
+        ("question", "done", False),
+        ("other", "done", False),
+        ("plan", "needs_input", False),
+        ("plan", "error", False),
+        (None, "done", False),
+    ],
+)
+def test_plan_is_rendered_only_for_plan_turns(intent: str | None, status: str, shown: bool) -> None:
+    app = AppTest.from_file(str(APP), default_timeout=60)
+    app.session_state["messages"] = [*MESSAGES[:-1], {**MESSAGES[-1], "status": status}]
+    app.session_state["result"] = {**RESULT, "intent": intent, "status": status}
+    app.run()
+
+    assert not app.exception
+    assert bool(app.tabs) is shown and bool(app.metric) is shown
+    assert ("🏨 Mirage Inn" in all_markdown(app)) is shown
+    assert app.chat_input[0].placeholder.startswith("Sual verin")  # the thread still has a plan
 
 
 # --- online demo ---------------------------------------------------------------------------------

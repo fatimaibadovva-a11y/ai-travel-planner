@@ -416,6 +416,14 @@ def show_cost_impact(pending: dict[str, Any], lang: str) -> None:
         st.info(f"{text} {t['impact_within']}" if within else text)
 
 
+def should_show_plan(result: dict[str, Any]) -> bool:
+    """Only plan turns show the plan; questions, "other" and missing details are text only."""
+    return result.get("intent") in ("plan", "update_day") and result.get("status") in (
+        "done",
+        "needs_approval",
+    )
+
+
 def show_plan(data: dict[str, Any], lang: str, request_lang: str) -> None:
     """Hotel, one tab per day with the weather, then costs and the budget check.
 
@@ -603,7 +611,8 @@ for index, message in enumerate(messages):
                 send(api.approve_update(thread, True, model_key), T["you_approved"], lang)
             if reject_col.button(T["reject"]):
                 send(api.approve_update(thread, False, model_key), T["you_rejected"], lang)
-        show_plan(data, lang, result.get("language") or lang)
+        if should_show_plan(result):
+            show_plan(data, lang, result.get("language") or lang)
 
 has_plan = bool(result and (result.get("data") or {}).get("plan"))
 typed = st.chat_input(T["chat_placeholder_plan"] if has_plan else T["chat_placeholder"])

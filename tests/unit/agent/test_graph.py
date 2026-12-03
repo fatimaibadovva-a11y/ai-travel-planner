@@ -846,3 +846,41 @@ def test_update_day_respects_the_token_limit() -> None:
 def test_to_trip_plan_rejects_another_type() -> None:
     with pytest.raises(TypeError, match="expected PlannerOutput, got DayChoice"):
         _to_trip_plan(DayChoice(items=[]), TripInfo(), TODAY)
+
+
+def plan_then(intent: str, *chat: AIMessage) -> tuple[ScriptedLLM, Any]:
+    """A thread with a Baku plan; the next message has ``intent``."""
+    llm = planning_llm()
+    graph = build_graph(llm, InMemorySaver(), today=lambda: TODAY)
+    run(llm, "2 günlük Bakı səfəri", graph)
+    llm.structured["ParsedRequest"] = [parsed(**NO_TRIP, intent=intent)]
+    llm.chat.extend(chat)
+    return llm, graph
+
+
+def test_other_answer_gets_no_plan_data_although_the_thread_has_a_plan(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    llm, graph = plan_then("other", AIMessage("CANNOT BOOK"))
+    monkeypatch.setattr(api, "get_graph", lambda *args: graph)
+
+    result = api.final_result(api.plan_trip("otel bron et", "t1"))
+
+    sent = json.loads(str(llm.seen[-1][-1].content).split("DATA (JSON):\n")[1])
+    assert set(sent) == {"intent", "request", "trip", "errors", "known_cities", "capabilities"}
+    assert (result["intent"], result["status"]) == ("other", "done")
+    assert result["data"]["plan"] is not None  # the plan itself is kept in the thread
+
+
+def test_plan_question_still_gets_the_current_plan(monkeypatch: pytest.MonkeyPatch) -> None:
+    llm, graph = plan_then("question", AIMessage("650 AZN"))
+    monkeypatch.setattr(api, "get_graph", lambda *args: graph)
+
+    result = api.final_result(api.plan_trip("otel neçəyədir?", "t1"))
+
+    rules, question = (str(m.content) for m in llm.seen[-1][:2])
+    context = json.loads(question.split("\n", 1)[1])
+    assert context["current_plan"]["hotel"]["name"] == "Four Seasons"
+    assert context["current_cost"]["total"]
+    assert "otherwise ignore them and do not mention the plan" in rules
+    assert (result["intent"], result["answer"]) == ("question", "650 AZN")
