@@ -363,8 +363,10 @@ def test_outdoor_attractions_are_swapped_for_indoor_ones_on_snow_days(snow: None
 
     plan = two_days(items((17, "morning"), (5, "evening")), items((13, "morning"), (8, "evening")))
 
-    state = run(planning_llm(plans=[plan]), "2 günlük Bakı səfəri")
+    llm = planning_llm(plans=[plan])
+    state = run(llm, "2 günlük Bakı səfəri")
 
+    assert "Mention the places in weather_log" in str(llm.seen[-1][-1].content)
     data = describe_state(state)
     shown = [i for d in data["plan"]["days"] for i in d["items"] if i["category"] == "attraction"]
     assert 17 not in plan_ids(state) and all(i["indoor_outdoor"] != "outdoor" for i in shown)
@@ -399,6 +401,8 @@ def test_outdoor_place_stays_with_a_warning_when_no_indoor_place_is_left(
 def test_good_weather_keeps_outdoor_attractions() -> None:
     plan = two_days(items((17, "morning")), items((8, "evening")))
 
-    state = run(planning_llm(plans=[plan]), "2 günlük Bakı səfəri")
+    llm = planning_llm(plans=[plan])
+    state = run(llm, "2 günlük Bakı səfəri")
 
     assert 17 in plan_ids(state) and state["weather_log"] == []
+    assert "weather_log" not in str(llm.seen[-1][-1].content)  # nothing to mention

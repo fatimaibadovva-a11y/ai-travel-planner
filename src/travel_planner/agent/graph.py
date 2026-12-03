@@ -741,6 +741,11 @@ def build_graph(  # noqa: C901 - one closure per node keeps the wiring readable 
     def final(state: AgentState) -> dict[str, Any]:
         language = state.get("language", "en")
         data = describe_state(state)
+        weather_note = (
+            "Mention the places in weather_log: they were swapped because of bad weather. "
+            if data.get("weather_log")
+            else ""
+        )
         prompt = [
             SystemMessage(system_prompt),
             HumanMessage(
@@ -751,9 +756,9 @@ def build_graph(  # noqa: C901 - one closure per node keeps the wiring readable 
                 "own line (time, name, price; travel legs and free time too), then day_total. "
                 "Copy times, names and prices exactly and never add descriptions of places. "
                 "Give the hotel with its price, the trip total and the budget result, "
-                "and repeat schedule_warnings if there are any; weather_log lists "
-                "places swapped because of bad weather, mention them. "
-                "Say that prices are sample estimates. If the budget is exceeded, "
+                "and repeat schedule_warnings if there are any. "
+                + weather_note
+                + "Say that prices are sample estimates. If the budget is exceeded, "
                 "explain why and suggest a bigger budget, fewer days or cheaper options. If "
                 "intent is 'other', explain what you can and cannot do.\n\nDATA (JSON):\n"
                 + json.dumps(data, ensure_ascii=False, default=str)
