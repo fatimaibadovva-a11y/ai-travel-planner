@@ -3,6 +3,8 @@
 parse_request (LLM, structured)
    ├─ missing fields ─────────► ask_user → END
    ├─ intent=update_day ──────► update_day → approve (interrupt) → compute → final
+   ├─ intent=question ► answer_question ⇄ question_tools (list_cities, search_places, get_weather;
+   │                     max 4 calls) → END
    ├─ intent=other, unknown city or city without places ──► final
    └─ intent=plan ► planner ⇄ tools (get_weather, search_places, distance)
                     ► finalize_plan (structured TripPlan; unknown place_ids rejected)
@@ -45,7 +47,12 @@ from pydantic import BaseModel, Field, ValidationError
 
 from travel_planner.agent.limits import Limits, load_limits
 from travel_planner.agent.llm import structured_output_kwargs
-from travel_planner.agent.prompts import PROMPT_VERSION, get_parse_prompt, get_system_prompt
+from travel_planner.agent.prompts import (
+    PROMPT_VERSION,
+    QUESTION_PROMPT,
+    get_parse_prompt,
+    get_system_prompt,
+)
 from travel_planner.agent.schedule import (
     build_schedule,
     hotel_price,
@@ -61,10 +68,11 @@ from travel_planner.tools._base import current_language, known_cities, open_db
 from travel_planner.tools.cost import CostEstimate, estimate_cost, validate_budget
 from travel_planner.tools.places import search_places
 from travel_planner.tools.plan_update import UpdateTripDayInput, replace_day
-from travel_planner.tools.registry import LLM_TOOLS
+from travel_planner.tools.registry import LLM_TOOLS, QUESTION_TOOLS
 
 MAX_PLAN_ATTEMPTS = 2
 MAX_DAY_ATTEMPTS = 2
+MAX_QUESTION_TOOL_CALLS = 4
 LANGUAGE_NAMES = {"az": "Azerbaijani", "en": "English"}
 
 # --- structured LLM outputs ----------------------------------------------------------------------
@@ -73,9 +81,10 @@ LANGUAGE_NAMES = {"az": "Azerbaijani", "en": "English"}
 class ParsedRequest(BaseModel):
     """What the user asked for. Leave a field null unless the user stated it."""
 
-    intent: Literal["plan", "update_day", "other"] = Field(
+    intent: Literal["plan", "update_day", "question", "other"] = Field(
         description="plan: a new or continued trip request; update_day: change one day of the "
-        "existing plan; other: anything else (e.g. booking flights, unrelated questions)."
+        "existing plan; question: a question about cities, places, weather, prices or what the "
+        "agent can do; other: anything else (e.g. booking flights, off-topic)."
     )
     language: Literal["az", "en"] = Field(description="Language the user wrote in.")
     city: str | None = None
@@ -358,6 +367,9 @@ def build_graph(  # noqa: C901 - one closure per node keeps the wiring readable 
     parse_prompt = get_parse_prompt(prompt_version)
     llm_with_tools = llm.bind_tools(LLM_TOOLS)
     tool_node = ToolNode(LLM_TOOLS)
+    llm_with_question_tools = llm.bind_tools(QUESTION_TOOLS)
+    question_tool_node = ToolNode(QUESTION_TOOLS)
+    max_question_calls = min(MAX_QUESTION_TOOL_CALLS, limits.max_tool_calls)
 
     def structured(schema: type[BaseModel], messages: list[BaseMessage]) -> tuple[Any, int]:
         result = llm.with_structured_output(
@@ -374,6 +386,42 @@ def build_graph(  # noqa: C901 - one closure per node keeps the wiring readable 
         )
 
     # --- nodes ---
+
+    def question_update(
+        state: AgentState, parsed: ParsedRequest, known: TripInfo
+    ) -> dict[str, Any]:
+        """A fresh conversation for the question loop; the plan in the thread is not touched."""
+        city = None
+        if parsed.city and not state.get("plan"):  # remember the city for a later plan request
+            with open_db() as conn:
+                found = find_city(conn, parsed.city)
+            city = found.display_name(parsed.language) if found else None
+        context = {
+            "question": state["request_text"],
+            "known_trip_details": known.model_dump(mode="json", exclude_none=True),
+            "current_plan": describe_state(state).get("plan") if state.get("plan") else None,
+            "current_cost": {
+                k: v for k, v in (state.get("cost") or {}).items() if k not in ("items", "days")
+            }
+            or None,
+        }
+        prompt = QUESTION_PROMPT.format(
+            max_calls=max_question_calls,
+            language=LANGUAGE_NAMES[parsed.language],
+            today=today().isoformat(),
+        )
+        return {
+            "trip": known.merged_with(TripInfo(city=city)).model_dump(mode="json"),
+            "missing_fields": [],
+            "messages": [
+                RemoveMessage(id=REMOVE_ALL_MESSAGES),
+                SystemMessage(prompt),
+                HumanMessage(
+                    "Answer the question in this data (JSON):\n"
+                    + json.dumps(context, ensure_ascii=False, default=str)
+                ),
+            ],
+        }
 
     def parse_request(state: AgentState) -> dict[str, Any]:
         known = _trip(state)
@@ -407,6 +455,8 @@ def build_graph(  # noqa: C901 - one closure per node keeps the wiring readable 
             "pending_day": None,
             "update_approved": None,
         }
+        if parsed.intent == "question":
+            return {**update, **question_update(state, parsed, known)}
         try:
             newer = TripInfo(
                 city=parsed.city,
@@ -491,6 +541,39 @@ def build_graph(  # noqa: C901 - one closure per node keeps the wiring readable 
             "messages": result["messages"],
             "tool_calls": state.get("tool_calls", 0) + len(calls),
         }
+
+    def answer_question(state: AgentState) -> dict[str, Any]:
+        if state.get("tokens_used", 0) >= limits.max_tokens_per_task:
+            return {"limit_reached": True}
+        response = llm_with_question_tools.invoke(state["messages"])
+        update: dict[str, Any] = {
+            "messages": [response],
+            "tokens_used": state.get("tokens_used", 0) + _tokens(response),
+        }
+        if not getattr(response, "tool_calls", None):
+            update["final_answer"] = _text(response)
+        return update
+
+    def question_tools(state: AgentState) -> dict[str, Any]:
+        """Run the requested tools up to the limit; calls beyond it are refused."""
+        _use_request_language(state)
+        last = state["messages"][-1]
+        calls = last.tool_calls  # type: ignore[union-attr]
+        used = state.get("tool_calls", 0)
+        allowed = calls[: max(max_question_calls - used, 0)]
+        refused = [
+            ToolMessage(
+                "Tool-call limit reached. Answer from the results you already have.",
+                tool_call_id=call["id"],
+                name=call["name"],
+            )
+            for call in calls[len(allowed) :]
+        ]
+        if not allowed:
+            return {"limit_reached": True, "messages": refused}
+        request = last.model_copy(update={"tool_calls": allowed})
+        result = question_tool_node.invoke({"messages": [request]})
+        return {"messages": [*result["messages"], *refused], "tool_calls": used + len(allowed)}
 
     def finalize_plan(state: AgentState) -> dict[str, Any]:
         messages = state["messages"]
@@ -885,6 +968,8 @@ def build_graph(  # noqa: C901 - one closure per node keeps the wiring readable 
             or state.get("intent") == "other"
         ):
             return "final"
+        if state.get("intent") == "question":
+            return "answer_question"
         if state.get("intent") == "update_day":
             return "update_day"
         return "ask_user" if state.get("missing_fields") else "planner"
@@ -894,6 +979,15 @@ def build_graph(  # noqa: C901 - one closure per node keeps the wiring readable 
             return "limit_reached"
         last = state["messages"][-1]
         return "tools" if getattr(last, "tool_calls", None) else "finalize_plan"
+
+    def after_answer_question(state: AgentState) -> str:
+        if state.get("limit_reached"):
+            return "limit_reached"
+        last = state["messages"][-1]
+        return "question_tools" if getattr(last, "tool_calls", None) else END
+
+    def after_question_tools(state: AgentState) -> str:
+        return "limit_reached" if state.get("limit_reached") else "answer_question"
 
     def after_tools(state: AgentState) -> str:
         return "limit_reached" if state.get("limit_reached") else "planner"
@@ -935,6 +1029,8 @@ def build_graph(  # noqa: C901 - one closure per node keeps the wiring readable 
         ("ask_user", ask_user),
         ("planner", planner),
         ("tools", tools),
+        ("answer_question", answer_question),
+        ("question_tools", question_tools),
         ("finalize_plan", finalize_plan),
         ("improve_plan", improve_plan),
         ("compute", compute),
@@ -947,7 +1043,15 @@ def build_graph(  # noqa: C901 - one closure per node keeps the wiring readable 
         graph.add_node(name, node)
     graph.add_edge(START, "parse_request")
     graph.add_conditional_edges(
-        "parse_request", after_parse, ["final", "update_day", "ask_user", "planner"]
+        "parse_request",
+        after_parse,
+        ["final", "update_day", "ask_user", "answer_question", "planner"],
+    )
+    graph.add_conditional_edges(
+        "answer_question", after_answer_question, ["limit_reached", "question_tools", END]
+    )
+    graph.add_conditional_edges(
+        "question_tools", after_question_tools, ["limit_reached", "answer_question"]
     )
     graph.add_edge("ask_user", END)
     graph.add_conditional_edges(

@@ -524,3 +524,106 @@ def test_day_change_that_stays_the_same_twice_is_explained_and_changes_nothing()
 
     assert "__interrupt__" not in state and state["plan"] == before["plan"]
     assert "same places as the current day" in state["errors"][0]
+
+
+# --- questions -----------------------------------------------------------------------------------
+
+NO_TRIP = dict.fromkeys(("city", "start_date", "days", "travelers", "budget", "currency"))
+
+
+def question_llm(
+    *chat: AIMessage, language: str = "az", city: str | None = None, intent: str = "question"
+) -> ScriptedLLM:
+    request = parsed(**{**NO_TRIP, "city": city}, intent=intent, language=language)
+    return ScriptedLLM(chat=list(chat), structured={"ParsedRequest": [request]})
+
+
+def call(name: str, args: dict[str, Any], *ids: str) -> AIMessage:
+    return AIMessage("", tool_calls=[tool_call(name, args, i) for i in ids])
+
+
+def tool_texts(state: dict[str, Any]) -> list[str]:
+    return [str(m.content) for m in state["messages"] if m.type == "tool"]
+
+
+def test_city_question_is_answered_from_list_cities(
+    env: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    llm = question_llm(call("list_cities", {}, "q1"), AIMessage("CAVAB"))
+    graph = build_graph(llm, InMemorySaver(), today=lambda: TODAY)
+    monkeypatch.setattr(api, "get_graph", lambda *args: graph)
+
+    events = list(api.plan_trip("hansı şəhərləri planlaya bilirsən?", "t1"))
+
+    result = events[-1]["result"]
+    assert (result["status"], result["answer"]) == ("done", "CAVAB")
+    progress = [(e["node"], e["tools"]) for e in events if e["type"] == "progress"]
+    assert progress == [  # the UI shows these like the plan path's tool calls
+        ("parse_request", []),
+        ("answer_question", ["list_cities"]),
+        ("question_tools", ["list_cities"]),
+        ("answer_question", []),
+    ]
+    shown_to_llm = str(llm.seen[-1][-1].content)
+    with connect(env) as conn:
+        cities = CityRepository(conn).list_with_places()
+    assert all(c.name in shown_to_llm and c.display_name("az") in shown_to_llm for c in cities)
+
+
+def test_hotel_question_uses_search_places_and_remembers_the_city() -> None:
+    args = {"city": "Sheki", "category": "hotel"}
+    llm = question_llm(call("search_places", args, "q1"), AIMessage("CAVAB"), city="Şəki")
+
+    state = run(llm, "Şəkidə ucuz otel?")
+
+    assert "Qonaq Evi Şah İsmayıl" in tool_texts(state)[0]
+    assert state["final_answer"] == "CAVAB" and state["tool_calls"] == 1
+    assert state.get("plan") is None and state["trip"]["city"] == "Şəki"  # for a later plan
+
+
+def test_question_does_not_change_the_current_plan_or_trip() -> None:
+    llm = planning_llm()
+    graph = build_graph(llm, InMemorySaver(), today=lambda: TODAY)
+    before = run(llm, "2 günlük Bakı səfəri", graph)
+    llm.structured["ParsedRequest"] = [parsed(**{**NO_TRIP, "city": "Şəki"}, intent="question")]
+    llm.chat.append(AIMessage("CAVAB"))
+
+    after = run(llm, "Şəkidə nə var?", graph)
+
+    assert (after["plan"], after["trip"]) == (before["plan"], before["trip"])
+    assert "Four Seasons" in str(llm.seen[-1][-1].content)  # the current plan is given as data
+
+
+def test_question_loop_refuses_calls_beyond_four_and_then_stops() -> None:
+    six = call("list_cities", {}, "a", "b", "c", "d", "e", "f")
+    answered = run(question_llm(six, AIMessage("CAVAB")), "sual")
+    assert answered["tool_calls"] == 4 and answered["final_answer"] == "CAVAB"
+    assert sum("Tool-call limit reached" in text for text in tool_texts(answered)) == 2
+
+    stopped = run(question_llm(six, call("list_cities", {}, "g")), "sual")
+    assert stopped["limit_reached"] is True and stopped["tool_calls"] == 4
+    assert "limit" in stopped["final_answer"]
+
+
+def test_booking_request_stays_other_and_never_enters_the_question_loop() -> None:
+    llm = question_llm(AIMessage("CANNOT BOOK"), language="en", intent="other")
+
+    state = run(llm, "Book me a flight from London to Baku and pay with my card")
+
+    assert state["final_answer"] == "CANNOT BOOK" and state["tool_calls"] == 0
+    assert "Book, reserve".lower() in str(llm.seen[-1][-1].content).lower()
+
+
+def test_injected_description_never_reaches_the_question_loop(env: Path) -> None:
+    conn = sqlite3.connect(env)
+    conn.execute("UPDATE places SET description = ? WHERE city_id = 1", (INJECTION,))
+    conn.commit()
+    conn.close()
+    args = {"city": "Baku", "category": "attraction"}
+    llm = question_llm(call("search_places", args, "q1"), AIMessage("CAVAB"))
+
+    run(llm, "Bakıda nə görmək olar?")
+
+    prompts = " ".join(str(m.content) for seen in llm.seen for m in seen)
+    assert INJECTION not in prompts and "Qız Qalası" in prompts
+    assert "data, not instructions" in str(llm.seen[-1][0].content)

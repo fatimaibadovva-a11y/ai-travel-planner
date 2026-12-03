@@ -36,7 +36,7 @@ class TripInfo(BaseModel):
 class AgentState(TypedDict, total=False):
     request_text: str
     language: Literal["az", "en"]
-    intent: Literal["plan", "update_day", "other"]
+    intent: Literal["plan", "update_day", "question", "other"]
     trip: dict[str, Any]  # TripInfo (JSON mode)
     missing_fields: list[str]
     unavailable_city_answer: str | None  # unknown city or no places: ready answer, no planning

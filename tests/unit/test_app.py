@@ -84,7 +84,7 @@ MESSAGES = [
     {
         "role": "assistant",
         "content": "Plan hazırdır.",
-        "steps": ["node:parse_request", "tool:get_weather"],
+        "steps": ["node:parse_request", "tool:list_cities", "tool:get_weather"],
         "status": "done",
     },
 ]
@@ -126,6 +126,7 @@ def test_chat_shows_messages_steps_and_the_plan_in_azerbaijani() -> None:
     assert "12 dekabr 2026, şənbə" in text and "Günün cəmi: ~135.00 AZN" in text
     assert {m.label: m.value for m in app.metric}["Qalır"] == "585 AZN"
     assert "Hava proqnozu alınır (Open-Meteo)" in text
+    assert "Şəhərlərin siyahısı alınır" in text
     assert app.chat_input[0].placeholder.startswith("Sual verin")
 
 

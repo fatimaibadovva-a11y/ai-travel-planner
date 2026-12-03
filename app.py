@@ -126,6 +126,7 @@ TEXTS: dict[str, dict[str, Any]] = {
         },
         "tools": {
             "get_weather": "🌦️ Hava proqnozu alınır (Open-Meteo)",
+            "list_cities": "🏙️ Şəhərlərin siyahısı alınır (verilənlər bazası)",
             "search_places": "📍 Yerlər axtarılır (verilənlər bazası)",
             "distance": "🚕 Məsafələr hesablanır (OSRM)",
         },
@@ -235,6 +236,7 @@ TEXTS: dict[str, dict[str, Any]] = {
         },
         "tools": {
             "get_weather": "🌦️ Getting the weather forecast (Open-Meteo)",
+            "list_cities": "🏙️ Listing the cities (database)",
             "search_places": "📍 Searching places (database)",
             "distance": "🚕 Calculating distances (OSRM)",
         },
@@ -292,8 +294,10 @@ def step_keys(event: dict[str, Any]) -> list[str]:
     node, tools = event["node"], event["tools"]
     if node == "approve" and "waiting for approval" in tools:
         return ["node:waiting"]
-    if node == "tools":
+    if node in ("tools", "question_tools"):
         return [f"tool:{t}" for t in tools if t in TEXTS["en"]["tools"]]
+    if node == "answer_question" and not tools:  # no more tools requested: the answer is ready
+        return ["node:final"]
     return [f"node:{node}"] if node in TEXTS["en"]["nodes"] else []  # planner etc. are not shown
 
 
