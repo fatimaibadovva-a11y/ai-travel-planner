@@ -60,3 +60,31 @@ def test_report_warns_only_when_the_commits_differ() -> None:
     assert report.commit_warning({("m1", "v2"): a, ("m2", "v2"): a}) == ""
     warning = report.commit_warning({("m1", "v2"): a, ("m2", "v2"): b, ("m3", "v2"): [{}]})
     assert all(text in warning for text in ("aaa1111", "bbb2222 (dirty)", "unknown"))
+
+
+def run_records(success: int, cost: float) -> list[dict[str, object]]:
+    return [
+        {
+            "test_id": "a",
+            "passed": i < success,
+            "tool_calls": [],
+            "failure_reason": None,
+            "duration_s": 1.0,
+            "cost_usd": cost,
+            "steps": 2,
+            "input_tokens": 1,
+            "output_tokens": 1,
+        }
+        for i in range(4)
+    ]
+
+
+def test_model_choice_is_based_on_the_numbers_and_says_each_case_ran_once() -> None:
+    runs = {("cheap", "v2"): run_records(3, 0.01), ("dear", "v2"): run_records(4, 0.10)}
+    better = report.model_choice(runs, {"a": []})
+    assert "**Choice: dear**: highest success rate" in better and "tied" not in better
+
+    runs[("cheap", "v2")] = run_records(4, 0.01)
+    tie = report.model_choice(runs, {"a": []})
+    assert "**Choice: cheap**" in tie and "tied with dear" in tie and "10x as much" in tie
+    assert "each case ran once per model" in tie

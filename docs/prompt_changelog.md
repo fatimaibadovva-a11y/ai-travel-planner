@@ -5,7 +5,7 @@ the **system prompt** (planner and final answer) and the **parse prompt** (turns
 into structured trip fields in `parse_request`). Select one with `--prompt-version` in
 `eval/run_eval.py` or `prompt_version` in `build_graph()`.
 
-All numbers below come from `eval/results/*.jsonl` (22 cases in `eval/test_cases.yaml`, 11 AZ + 11 EN).
+The v1 and v2 numbers below come from `eval/results/archive/*.jsonl` (22 cases in `eval/test_cases.yaml`, 11 AZ + 11 EN).
 
 ---
 
@@ -15,7 +15,7 @@ All numbers below come from `eval/results/*.jsonl` (22 cases in `eval/test_cases
 
 The open-weight model **qwen/qwen3-235b-a22b-2507** (`MODEL_OPEN`) passed 19/22 cases with v1. All three
 failures are in **request parsing**, not in planning. They reproduce: a second v1 run of the same three
-cases failed 0/3 (`eval/results/20261202T142815-model_open-v1.jsonl`).
+cases failed 0/3 (`eval/results/archive/20261202T142815-model_open-v1.jsonl`).
 
 | Case | User input | What the model did (v1) | Failed check |
 |------|------------|-------------------------|--------------|
@@ -67,7 +67,7 @@ Qwen, case by case:
 v2 fixed all three failures with no regression on any model, for about 5 % more input tokens (the longer
 parse prompt). **v2 is now the default** (`PROMPT_VERSION = "v2"`); v1 stays available for comparison.
 
-Runs: `eval/results/20261201T194854-model_open-v1.jsonl`, `20261202T142815-model_open-v1.jsonl` (v1 rerun),
+Runs: `eval/results/archive/20261201T194854-model_open-v1.jsonl`, `20261202T142815-model_open-v1.jsonl` (v1 rerun),
 `20261202T144305-model_open-v2.jsonl`, `20261201T194854-model_second-v1.jsonl`,
 `20261202T144305-model_second-v2.jsonl`, `20261202T142934-model_claude-v2.jsonl`.
 An earlier v2 attempt on the OpenRouter models hit HTTP 402 (no credits) and is kept, not counted, in

@@ -173,25 +173,23 @@ def model_choice(
             f"{position}. **{model}**: {m['passed']}/{m['cases']} passed, "
             f"{_usd(m['cost'])} per task, {m['latency']:.1f}s average ({m['steps']:.1f} steps)."
         )
-    others = [m["cost"] for _, m in ranked[1:] if m["cost"]]
-    ratio = max(others) / best["cost"] if others and best["cost"] else 1
-    earlier = [
-        metrics(records, expected_tools)
-        for (model, prompt), records in runs.items()
-        if model == best_model and prompt != latest
-    ]
-    robust = bool(earlier) and all(m["success"] == 1 for m in earlier)
+    tied = [m for m, x in ranked[1:] if x["success"] == best["success"]]
+    costs = [m["cost"] for _, m in ranked if m["cost"] is not None]
+    reason = f"highest success rate on prompt {latest}"
+    if tied:
+        reason += f" (tied with {', '.join(tied)}), then the lowest cost per task"
+    if best["cost"] and costs:
+        reason += (
+            f"; the most expensive model costs {max(costs) / best['cost']:.0f}x as much per task"
+        )
     lines += [
         "",
-        f"**Choice: {best_model}.** Best success rate on prompt {latest} at the lowest cost "
-        f"(up to {ratio:.0f}x cheaper per task than the alternatives)"
-        + (", and it passed every case on the earlier prompt too." if robust else "."),
+        f"**Choice: {best_model}**: {reason}.",
         "",
-        "Caveats: the checks test rules (tools, numbers, budget, safety, language), not the "
-        "style or helpfulness of the written answer, and 22 cases is a small sample. "
-        "Claude Sonnet 5.5 is the alternative when answer quality is judged by people; "
-        "Qwen3 235B is the open-weight option (self-hostable), but it needed prompt v2 to pass, "
-        "uses more steps and is slower.",
+        "Caveats: **each case ran once per model**, and model output varies between runs, so a "
+        "difference of one or two cases between models is not meaningful. 22 cases is a small "
+        "sample. The checks test rules (tools, numbers, budget, safety, language), not the style "
+        "or helpfulness of the written answer.",
     ]
     return "\n".join(lines)
 
