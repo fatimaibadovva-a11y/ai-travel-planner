@@ -1,10 +1,28 @@
 """Smoke tests: the Streamlit app renders without errors (no agent call)."""
 
+import sqlite3
 from pathlib import Path
 
+import pytest
+import streamlit as st
 from streamlit.testing.v1 import AppTest
 
+from travel_planner import api
+from travel_planner.db.seed import SeedError
+
 APP = Path(__file__).parents[2] / "app.py"
+
+
+@pytest.fixture(autouse=True)
+def demo_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Local defaults (no gate), a fresh DB path and no real .env values for the demo settings."""
+    monkeypatch.setenv("DATABASE_PATH", str(tmp_path / "data" / "app.db"))
+    monkeypatch.setenv("DEMO_PASSWORD", "")
+    monkeypatch.setenv("MAX_REQUESTS_PER_SESSION", "")
+    monkeypatch.setenv("ALLOWED_MODELS", "")
+    st.cache_resource.clear()
+    return tmp_path / "data" / "app.db"
+
 
 RESULT = {
     "status": "done",
@@ -142,3 +160,76 @@ def test_approval_buttons_appear_while_a_day_change_waits() -> None:
     assert not app.exception
     assert {"Təsdiq et", "İmtina"} <= {b.label for b in app.button}
     assert "səhər: Carpet Museum" in "".join(w.value for w in app.warning)
+
+
+# --- online demo ---------------------------------------------------------------------------------
+
+
+def test_password_gate_hides_the_chat_until_the_password_is_right(
+    demo_env: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("DEMO_PASSWORD", "şifrə-123")
+    app = run_app(with_plan=False)
+
+    assert not app.exception
+    assert len(app.chat_input) == 0 and len(app.text_input) == 1
+    assert not demo_env.exists()  # nothing is prepared behind the gate
+
+    app.text_input[0].input("wrong").run()
+    assert len(app.chat_input) == 0 and "Wrong password" in app.error[0].value
+
+    app.text_input[0].input("şifrə-123").run()
+    assert len(app.chat_input) == 1 and len(app.text_input) == 0
+
+
+def test_no_password_means_no_gate() -> None:
+    app = run_app(with_plan=False)
+
+    assert len(app.chat_input) == 1 and len(app.text_input) == 0
+
+
+@pytest.mark.parametrize(("lang", "text"), [("az", "2 sorğu limitinə"), ("en", "limit of 2")])
+def test_request_limit_stops_before_the_agent(
+    lang: str, text: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[tuple[str, str]] = []
+
+    def fake_plan(request: str, thread: str, model_key: str):  # type: ignore[no-untyped-def]
+        calls.append((request, model_key))
+        yield {"type": "result", "result": {"status": "done", "answer": "ok", "data": {}}}
+
+    monkeypatch.setattr(api, "plan_trip", fake_plan)
+    monkeypatch.setenv("MAX_REQUESTS_PER_SESSION", "2")
+    app = run_app(lang, with_plan=False)
+
+    for request in ("one", "two"):
+        app.chat_input[0].set_value(request).run()
+    assert not app.warning
+    app.chat_input[0].set_value("three").run()
+
+    assert text in app.warning[0].value
+    assert calls == [("one", "MODEL_SECOND"), ("two", "MODEL_SECOND")]  # the cheapest model
+
+
+def test_only_allowed_models_are_offered(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert list(api.demo_models()) == ["MODEL_SECOND"]
+
+    monkeypatch.setenv("ALLOWED_MODELS", "model_claude, MODEL_SECOND, MODEL_UNKNOWN")
+    assert list(api.demo_models()) == ["MODEL_SECOND", "MODEL_CLAUDE"]
+
+
+def test_first_start_creates_and_seeds_the_database(demo_env: Path) -> None:
+    run_app(with_plan=False)
+
+    conn = sqlite3.connect(demo_env)
+    assert conn.execute("SELECT count(*) FROM places").fetchone()[0] >= 54
+    conn.close()
+    assert [p.name for p in demo_env.parent.iterdir()] == ["app.db"]  # no temporary file left
+    assert api.prepare_database(Path("unused")) is False  # an existing database is not touched
+
+
+def test_failed_bootstrap_leaves_no_database(demo_env: Path, tmp_path: Path) -> None:
+    with pytest.raises(SeedError):
+        api.prepare_database(tmp_path / "no-seed-files")
+
+    assert not demo_env.exists() and list(demo_env.parent.iterdir()) == []

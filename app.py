@@ -8,6 +8,7 @@ Run: streamlit run app.py
 import re
 import uuid
 from collections.abc import Iterator
+from pathlib import Path
 from typing import Any
 
 import pandas as pd
@@ -43,6 +44,10 @@ TEXTS: dict[str, dict[str, Any]] = {
         "chat_placeholder": "Səfər sorğunuzu yazın…",
         "chat_placeholder_plan": (
             "Sual verin və ya dəyişiklik istəyin: “ikinci günü dəyiş, daha çox qapalı yerlər”"
+        ),
+        "request_limit": (
+            "Bu demo sessiyasında {n} sorğu limitinə çatdınız. Maraq göstərdiyiniz üçün "
+            "təşəkkürlər! Hazır planınız ekranda qalır."
         ),
         "approval_ready": "Yeni gün hazırdır, təsdiqinizi gözləyirəm.",
         "you_approved": "✅ Təsdiq etdim",
@@ -145,6 +150,10 @@ TEXTS: dict[str, dict[str, Any]] = {
         "chat_placeholder": "Write your trip request…",
         "chat_placeholder_plan": "Ask a question or request a change: “change day two, more "
         "indoor places”",
+        "request_limit": (
+            "You have reached the limit of {n} requests for this demo session. Thank you for "
+            "trying it! Your plan stays on the screen."
+        ),
         "approval_ready": "The new day is ready and waiting for your approval.",
         "you_approved": "✅ I approve",
         "you_rejected": "❌ I reject",
@@ -298,6 +307,31 @@ st.session_state.setdefault("thread_id", uuid.uuid4().hex)
 st.session_state.setdefault("messages", [])  # {"role", "content", "steps"?, "status"?}
 st.session_state.setdefault("result", None)  # the latest agent result (plan, cost, weather …)
 st.session_state.setdefault("ui_lang", "az")
+
+st.session_state.setdefault("requests_used", 0)  # kept when a new chat is started
+st.session_state.setdefault("unlocked", False)
+
+# Streamlit Cloud: top-level secrets become environment variables, which config.py reads.
+st.secrets.load_if_toml_exists()
+
+if api.password_required() and not st.session_state.unlocked:
+    st.title("🧳 AI Travel Planner")
+    typed_password = st.text_input("Demo parolu · Demo password", type="password")
+    if typed_password and api.password_ok(typed_password):
+        st.session_state.unlocked = True
+        st.rerun()
+    if typed_password:
+        st.error("Parol yanlışdır. · Wrong password.")
+    st.stop()
+
+
+@st.cache_resource(show_spinner="Verilənlər bazası hazırlanır… · Preparing the database…")
+def prepare_database() -> bool:
+    """Once per container: create and seed the database if it is missing."""
+    return api.prepare_database(Path(__file__).parent / "data" / "seed")
+
+
+prepare_database()
 
 AVATARS = {"user": "🧑", "assistant": "🧳"}
 
@@ -459,7 +493,7 @@ with st.sidebar:
     )
     T = TEXTS[lang]
     st.header(T["settings"])
-    options = api.model_options()
+    options = api.demo_models()
     model_key = st.selectbox(
         T["model"],
         list(options),
@@ -527,5 +561,8 @@ for index, message in enumerate(messages):
 has_plan = bool(result and (result.get("data") or {}).get("plan"))
 typed = st.chat_input(T["chat_placeholder_plan"] if has_plan else T["chat_placeholder"])
 user_text = (typed or pending_input or "").strip()
-if user_text:
+if user_text and st.session_state.requests_used >= api.max_requests_per_session():
+    st.warning(T["request_limit"].format(n=api.max_requests_per_session()))
+elif user_text:
+    st.session_state.requests_used += 1
     send(api.plan_trip(user_text, thread, model_key), user_text, lang)

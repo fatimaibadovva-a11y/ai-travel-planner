@@ -1,0 +1,3 @@
+# Streamlit Community Cloud installs this file. Runtime dependencies come from pyproject.toml.
+# Editable, so a new push updates the code under src/ without a reinstall.
+-e .

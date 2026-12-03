@@ -7,9 +7,11 @@ Each function returns an iterator of events:
 Use ``final_result(events)`` when only the result is needed.
 """
 
+import hmac
 import uuid
 from collections.abc import Iterator
 from functools import lru_cache
+from pathlib import Path
 from typing import Any, Literal
 
 from langchain_core.messages import AIMessage, ToolMessage
@@ -27,11 +29,13 @@ from travel_planner.agent.graph import (
 from travel_planner.agent.llm import MODEL_KEYS, LLMConfigError, get_llm, model_spec
 from travel_planner.agent.prompts import PROMPT_VERSION
 from travel_planner.config import load_settings
+from travel_planner.db.bootstrap import ensure_database
 from travel_planner.observability.logger import log_event
 from travel_planner.tools._base import current_run_id
 
 Status = Literal["done", "needs_input", "needs_approval", "limit", "error"]
 DEFAULT_MODEL_KEY = "MODEL_CLAUDE"
+UI_DEFAULT_MODEL = "MODEL_SECOND"  # the cheapest model, because the online demo link is public
 
 # Tools that nodes call from code (the planner's own tool calls are read from its messages).
 NODE_TOOLS = {
@@ -88,6 +92,31 @@ def model_options() -> dict[str, tuple[str, str] | None]:
         except LLMConfigError:
             options[key] = None
     return options
+
+
+def demo_models() -> dict[str, tuple[str, str] | None]:
+    """Models the UI may offer: the cheapest one first, others only if ALLOWED_MODELS names them."""
+    options = model_options()
+    extra = [k for k in load_settings().allowed_models if k in options and k != UI_DEFAULT_MODEL]
+    return {key: options[key] for key in (UI_DEFAULT_MODEL, *dict.fromkeys(extra))}
+
+
+def max_requests_per_session() -> int:
+    return load_settings().max_requests_per_session
+
+
+def password_required() -> bool:
+    """A demo gate for a public link, not user authentication. Off when DEMO_PASSWORD is empty."""
+    return bool(load_settings().demo_password)
+
+
+def password_ok(typed: str) -> bool:
+    return hmac.compare_digest(typed.encode(), load_settings().demo_password.encode())
+
+
+def prepare_database(seed_dir: Path) -> bool:
+    """Create and seed the database if it does not exist yet (fresh container)."""
+    return ensure_database(load_settings().database_path, seed_dir)
 
 
 def final_result(events: Iterator[dict[str, Any]]) -> dict[str, Any]:

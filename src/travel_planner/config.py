@@ -26,6 +26,9 @@ class Settings:
     max_optimization_rounds: int
     taxi_price_per_km: Decimal
     meals_per_day: int
+    demo_password: str  # empty = no password gate (local run)
+    max_requests_per_session: int
+    allowed_models: tuple[str, ...]  # model keys the UI may offer besides MODEL_SECOND
 
 
 def _get(name: str, default: str) -> str:
@@ -51,4 +54,9 @@ def load_settings(env_file: str | Path | None = ".env") -> Settings:
         max_optimization_rounds=int(_get("MAX_OPTIMIZATION_ROUNDS", "3")),
         taxi_price_per_km=Decimal(_get("TAXI_PRICE_PER_KM", "0.8")),
         meals_per_day=int(_get("MEALS_PER_DAY", "3")),
+        demo_password=_get("DEMO_PASSWORD", ""),
+        max_requests_per_session=int(_get("MAX_REQUESTS_PER_SESSION", "10")),
+        allowed_models=tuple(
+            key.strip().upper() for key in _get("ALLOWED_MODELS", "").split(",") if key.strip()
+        ),
     )

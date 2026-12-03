@@ -83,6 +83,9 @@ python scripts/init_db.py && python scripts/seed_db.py
 | `HTTP_TIMEOUT_SECONDS`, `HTTP_MAX_RETRIES` | external calls | `10`, `3` |
 | `AGENT_RECURSION_LIMIT`, `MAX_TOOL_CALLS`, `MAX_TOKENS_PER_TASK`, `MAX_OPTIMIZATION_ROUNDS` | per-task safety limits | `50`, `25`, `60000`, `3` |
 | `TAXI_PRICE_PER_KM`, `MEALS_PER_DAY` | cost rules | `0.8`, `3` |
+| `DEMO_PASSWORD` | password box before the chat; empty = no gate (local run) | empty |
+| `MAX_REQUESTS_PER_SESSION` | chat requests per browser session, also in a local run | `10` |
+| `ALLOWED_MODELS` | models the UI offers besides `MODEL_SECOND`, comma-separated; empty = only `MODEL_SECOND` | `MODEL_CLAUDE,MODEL_OPEN` |
 | `LOG_DIR` | JSONL tool log (`logs/agent.jsonl`) | `logs` |
 | `LOG_LEVEL` | reserved; not read by the code yet | `INFO` |
 
@@ -136,6 +139,40 @@ Example client configuration (run `init_db.py` and `seed_db.py` first; `cwd` is 
 
 The server adds no logic: every call goes to the same tool as in the agent, with the same validation, JSONL log
 line and `ToolError` results. The Streamlit app and the agent do not use it.
+
+## Online demo
+
+Link: _to be added after the first deployment_ (`https://<subdomain>.streamlit.app`). This is an **online demo,
+not production**: no user accounts, sample prices, and conversations are lost when the container restarts.
+
+**Deploy on Streamlit Community Cloud** ([docs](https://docs.streamlit.io/deploy/streamlit-community-cloud)):
+
+1. <https://share.streamlit.io> → **Create app** → "Yup, I have an app".
+2. Repository `fatimaibadovva-a11y/ai-travel-planner`, branch `main`, main file `app.py`.
+3. **Advanced settings** → **Python version** 3.14 (the version the tests run on; 3.11 or newer is needed). It
+   cannot be changed later without deleting and redeploying the app.
+4. **Secrets**: paste top-level TOML keys (they become environment variables, which `config.py` reads):
+
+```toml
+OPENROUTER_API_KEY = "..."      # key of the provider used by MODEL_SECOND
+MODEL_SECOND = "..."            # <provider>:<model name>, same value as in your .env
+DEMO_PASSWORD = "..."           # required for a public link
+MAX_REQUESTS_PER_SESSION = "10"
+ALLOWED_MODELS = ""             # e.g. "MODEL_CLAUDE"; then also set MODEL_CLAUDE and ANTHROPIC_API_KEY
+```
+
+Every other key of `.env.example` is optional here because it has a default in `config.py`. Dependencies come from
+`requirements.txt` (runtime only, no dev tools). On the first start the app creates and seeds the database.
+
+**Cost protection.** The password, the request limit and the cheap default model only slow misuse down: a page reload
+starts a new session with a new limit. **Set a spend or credit limit on every provider key in the provider's console**
+and use a separate key for the demo.
+
+**Sleep.** An app without traffic for 12 hours goes to sleep; a visitor wakes it with "Yes, get this app back up!".
+Open it shortly before a presentation. After a push that changes `data/seed/`, reboot the app, because an existing
+database is not seeded again.
+
+Local secrets can also go into `.streamlit/secrets.toml` (git-ignored).
 
 ## Cities
 
