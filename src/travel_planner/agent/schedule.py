@@ -20,7 +20,7 @@ from travel_planner.domain import (
     TripPlan,
     ValidationIssue,
 )
-from travel_planner.tools.cost import CostEstimate, group_price, hotel_rooms
+from travel_planner.tools.cost import CostEstimate, LegCost, group_price, hotel_rooms
 from travel_planner.tools.distance import haversine_km
 
 DAY_START = 9 * 60 + 30
@@ -35,6 +35,9 @@ TEXT = {
         "people": "{n} nəfər",
         "per_night": "gecə",
         "leg": "Taksi: {km} km, {min} dəq",
+        "from_hotel": "Oteldən taksi: {km} km, {min} dəq",
+        "to_hotel": "Otelə qayıdış, taksi: {km} km, {min} dəq",
+        "excluded": "Büdcəyə {city} şəhərinə gediş-gəliş daxil deyil.",
         "approximate": " (təxmini, düz xətt)",
         "free_time": "Sərbəst vaxt",
         "free_before_lunch": "Sərbəst vaxt / nahara hazırlıq",
@@ -50,6 +53,9 @@ TEXT = {
         "people": "{n} people",
         "per_night": "night",
         "leg": "Taxi: {km} km, {min} min",
+        "from_hotel": "Taxi from the hotel: {km} km, {min} min",
+        "to_hotel": "Taxi back to the hotel: {km} km, {min} min",
+        "excluded": "The budget does not include travel to and from {city}.",
         "approximate": " (approximate, straight line)",
         "free_time": "Free time",
         "free_before_lunch": "Free time / before lunch",
@@ -165,7 +171,8 @@ def optimize_day(day: DayPlan, places: Mapping[int, Place], hotel: Place | None)
     visit_segment()
 
     def length(ids: list[int]) -> float:
-        points = ([hotel.location] if hotel else []) + [places[pid].location for pid in ids]
+        base = [hotel.location] if hotel else []  # leave the hotel and come back
+        points = base + [places[pid].location for pid in ids] + base
         return sum(haversine_km(a, b) for a, b in zip(points, points[1:], strict=False))
 
     if length(after) >= length(before):
@@ -202,6 +209,23 @@ def meal_anchors(stops: list[tuple[Place, TimeSlot]]) -> dict[int, int]:
     return {meals[0][0]: LUNCH, meals[-1][0]: DINNER} if meals else {}
 
 
+def ride_row(leg: LegCost, key: str, start: int, currency: str, language: str) -> dict[str, Any]:
+    text = TEXT[language]
+    name = text[key].format(km=leg.distance_km, min=leg.duration_min)
+    return {
+        "time": f"{clock(start)}–{clock(start + leg.duration_min)}",
+        "name": name + (text["approximate"] if leg.approximate else ""),
+        "category": "leg",
+        "indoor_outdoor": "",
+        "price": price_label(leg.amount, currency, language),
+    }
+
+
+def budget_note(city: str, language: str) -> str:
+    """What the budget leaves out; shown with every cost."""
+    return TEXT[language]["excluded"].format(city=city)
+
+
 def build_schedule(
     plan: TripPlan,
     places: Mapping[int, Place],
@@ -221,18 +245,10 @@ def build_schedule(
         rows: list[dict[str, Any]] = []
         now = DAY_START
         for index, (place, _) in enumerate(stops):
-            if index:
-                leg = day_cost.legs[index - 1]
-                name = text["leg"].format(km=leg.distance_km, min=leg.duration_min)
-                rows.append(
-                    {
-                        "time": f"{clock(now)}–{clock(now + leg.duration_min)}",
-                        "name": name + (text["approximate"] if leg.approximate else ""),
-                        "category": "leg",
-                        "indoor_outdoor": "",
-                        "price": price_label(leg.amount, cost.currency, language),
-                    }
-                )
+            leg = day_cost.legs[index - 1] if index else day_cost.from_hotel
+            if leg:
+                key = "leg" if index else "from_hotel"
+                rows.append(ride_row(leg, key, now, cost.currency, language))
                 now += leg.duration_min
             anchor = anchors.get(index, 0)
             start = max(now, anchor)
@@ -262,6 +278,9 @@ def build_schedule(
                     ),
                 }
             )
+        if leg := day_cost.to_hotel:
+            rows.append(ride_row(leg, "to_hotel", now, cost.currency, language))
+            now += leg.duration_min
         if day_cost.other_meals:
             rows.append(
                 {

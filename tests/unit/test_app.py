@@ -73,6 +73,7 @@ RESULT = {
             "excess": "0",
             "currency": "AZN",
         },
+        "budget_note": "Büdcəyə Bakı şəhərinə gediş-gəliş daxil deyil.",
         "fix_round": 1,
         "fix_log": ["hotel: Four Seasons → Mirage Inn"],
     },
@@ -127,6 +128,7 @@ def test_chat_shows_messages_steps_and_the_plan_in_azerbaijani() -> None:
     assert {m.label: m.value for m in app.metric}["Qalır"] == "585 AZN"
     assert "Hava proqnozu alınır (Open-Meteo)" in text
     assert "Şəhərlərin siyahısı alınır" in text
+    assert "gediş-gəliş daxil deyil" in app.info[0].value
     assert app.chat_input[0].placeholder.startswith("Sual verin")
 
 

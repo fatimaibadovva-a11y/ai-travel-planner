@@ -468,6 +468,8 @@ def show_plan(data: dict[str, Any], lang: str, request_lang: str) -> None:
     left.plotly_chart(chart, width="stretch")
     approximate = cost.get("transport_approximate")
     left.caption(t["transport_approx"] if approximate else t["transport_osrm"])
+    if data.get("budget_note"):
+        st.info(data["budget_note"])
     cost_items = pd.DataFrame(cost["items"])
     if "category" in cost_items:
         cost_items["category"] = cost_items["category"].map(

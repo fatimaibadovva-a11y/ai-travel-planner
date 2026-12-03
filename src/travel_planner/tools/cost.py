@@ -5,7 +5,9 @@ Cost rules (sample data, all amounts are estimates):
 - meals, per day = price_max × travelers for each restaurant in the plan, plus the remaining meals
   (up to MEALS_PER_DAY) at that day's average restaurant price (if none, the city average)
 - activities = price_max × travelers for every attraction in the plan
-- transport = road km between consecutive places of each day × TAXI_PRICE_PER_KM, rounded per leg
+- transport = road km × TAXI_PRICE_PER_KM, rounded per leg, for every taxi ride of a day: hotel →
+  first stop, between consecutive stops, last stop → hotel (no hotel rides on a trip without nights)
+- not included: travel to and from the destination city
 
 Every amount is worked out per day, so day totals + accommodation = trip total exactly, and changing
 one day never changes the cost of another day.
@@ -22,7 +24,7 @@ from pydantic import BaseModel, Field
 
 from travel_planner.config import load_settings
 from travel_planner.db.repositories import PlaceRepository
-from travel_planner.domain import ErrorCode, Place, TripPlan
+from travel_planner.domain import DayPlan, ErrorCode, Place, TripPlan
 from travel_planner.tools._base import (
     ToolCallError,
     current_language,
@@ -44,7 +46,7 @@ class CostItem(BaseModel):
 
 
 class LegCost(BaseModel):
-    """Taxi ride between two consecutive stops of one day."""
+    """One taxi ride of a day."""
 
     distance_km: Decimal
     duration_min: int
@@ -55,11 +57,19 @@ class LegCost(BaseModel):
 class DayCost(BaseModel):
     day_number: int
     legs: list[LegCost]
+    """Rides between consecutive stops, in order."""
+
+    from_hotel: LegCost | None = None
+    to_hotel: LegCost | None = None
     other_meals: int
     """Meals of the day that are not a restaurant in the plan (e.g. breakfast)."""
 
     other_meals_amount: Decimal
     total: Decimal
+
+    def rides(self) -> list[LegCost]:
+        """Every taxi ride of the day in order, hotel rides included."""
+        return [leg for leg in (self.from_hotel, *self.legs, self.to_hotel) if leg is not None]
 
 
 class CostEstimate(BaseModel):
@@ -76,6 +86,22 @@ class CostEstimate(BaseModel):
 
 
 Leg = tuple[int, int]
+
+
+def stay_hotel_id(plan: TripPlan) -> int | None:
+    """The hotel the group sleeps in; ``None`` on a trip without nights."""
+    return plan.hotel_place_id if plan.nights > 0 else None
+
+
+def hotel_rides(plan: TripPlan, day: DayPlan) -> tuple[Leg | None, Leg | None]:
+    """(hotel → first stop, last stop → hotel); ``None`` where no ride is needed."""
+    hotel, stops = stay_hotel_id(plan), [i.place_id for i in day.ordered_items]
+    if hotel is None or not stops:
+        return None, None
+    return (
+        (hotel, stops[0]) if stops[0] != hotel else None,
+        (stops[-1], hotel) if stops[-1] != hotel else None,
+    )
 
 
 class LegDistance(NamedTuple):
@@ -161,6 +187,15 @@ def calculate_cost(
             )
         )
 
+    def ride(pair: Leg) -> LegCost:
+        leg = legs[pair]
+        return LegCost(
+            distance_km=leg.km,
+            duration_min=leg.minutes,
+            approximate=leg.approximate,
+            amount=_money(leg.km * taxi_price_per_km),
+        )
+
     activities: list[CostItem] = []
     days: list[DayCost] = []
     meals_total = Decimal(0)
@@ -186,31 +221,27 @@ def calculate_cost(
             for p in stops
             if p.category == "attraction"
         ]
-        day_legs = []
-        for start, end in zip(stops, stops[1:], strict=False):
-            leg = legs[(start.place_id, end.place_id)]
-            day_legs.append(
-                LegCost(
-                    distance_km=leg.km,
-                    duration_min=leg.minutes,
-                    approximate=leg.approximate,
-                    amount=_money(leg.km * taxi_price_per_km),
-                )
-            )
+        day_legs = [
+            ride((start.place_id, end.place_id))
+            for start, end in zip(stops, stops[1:], strict=False)
+        ]
+        first, last = hotel_rides(plan, day)
         days.append(
             DayCost(
                 day_number=day.day_number,
                 legs=day_legs,
+                from_hotel=ride(first) if first else None,
+                to_hotel=ride(last) if last else None,
                 other_meals=other_meals,
                 other_meals_amount=other_meals_amount,
-                total=sum((i.amount for i in visits), meals)
-                + sum((leg.amount for leg in day_legs), Decimal(0)),
+                total=sum((i.amount for i in visits), meals),
             )
         )
+        days[-1].total += sum((leg.amount for leg in days[-1].rides()), Decimal(0))
         meals_total += meals
         activities += visits
 
-    all_legs = [leg for d in days for leg in d.legs]
+    all_legs = [leg for d in days for leg in d.rides()]
     currency = currencies.pop() if currencies else ""
     items.append(
         CostItem(
@@ -254,7 +285,7 @@ def calculate_cost(
 def leg_distances(
     plan: TripPlan, measure: Callable[[int, int], LegDistance] | None = None
 ) -> dict[Leg, LegDistance]:
-    """Road km and minutes between consecutive places of a day (OSRM, or labelled fallback)."""
+    """Road km and minutes of every taxi ride, hotel rides included (OSRM or labelled fallback)."""
 
     def default_measure(a: int, b: int) -> LegDistance:
         result = measure_distance(DistanceInput(from_place_id=a, to_place_id=b))
@@ -265,10 +296,11 @@ def leg_distances(
     measure = measure or default_measure
     legs: dict[Leg, LegDistance] = {}
     for day in plan.days:
-        ordered = day.ordered_items
-        for a, b in zip(ordered, ordered[1:], strict=False):
-            if (a.place_id, b.place_id) not in legs:
-                legs[(a.place_id, b.place_id)] = measure(a.place_id, b.place_id)
+        stops = [item.place_id for item in day.ordered_items]
+        first, last = hotel_rides(plan, day)
+        for pair in (first, *zip(stops, stops[1:], strict=False), last):
+            if pair and pair not in legs:
+                legs[pair] = measure(*pair)
     return legs
 
 

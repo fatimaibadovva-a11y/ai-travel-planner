@@ -54,6 +54,7 @@ from travel_planner.agent.prompts import (
     get_system_prompt,
 )
 from travel_planner.agent.schedule import (
+    budget_note,
     build_schedule,
     hotel_price,
     optimize_day,
@@ -292,6 +293,12 @@ def local_currency(city_name: str) -> str | None:
         city = find_city(conn, city_name)
         country = CountryRepository(conn).get(city.country_code) if city else None
     return country.default_currency if country else None
+
+
+def _city_label(city_name: str, language: str) -> str:
+    with open_db() as conn:
+        city = find_city(conn, city_name)
+    return city.display_name(language) if city else city_name
 
 
 def no_city_answer(conn: sqlite3.Connection, text: str, city: City | None, language: str) -> str:
@@ -1003,7 +1010,7 @@ def build_graph(  # noqa: C901 - one closure per node keeps the wiring readable 
                 "own line (time, name, price; travel legs and free time too), then day_total. "
                 "Copy times, names and prices exactly and never add descriptions of places. "
                 "Give the hotel with its price, the trip total and the budget result, "
-                "and repeat schedule_warnings if there are any. "
+                "and repeat budget_note and schedule_warnings if there are any. "
                 + errors_note
                 + weather_note
                 + "Say that prices are sample estimates. If the budget is exceeded, "
@@ -1157,6 +1164,7 @@ def describe_state(state: AgentState) -> dict[str, Any]:
                 plan, places, travelers, cost, state.get("weather"), language
             )
             issues += time_issues
+            data["budget_note"] = budget_note(_city_label(plan.city, language), language)
             price = hotel_price(hotel, travelers, cost.currency, language) if hotel else ""
         else:  # the cost could not be computed (see errors): places only, no times or prices
             price = ""

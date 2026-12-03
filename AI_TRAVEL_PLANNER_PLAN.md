@@ -49,7 +49,7 @@ Each task ends with: checkbox ticked, row in `docs/PROGRESS.md`, `ruff check . &
 - Cost rules (code only): hotel price_max × nights (one room per 2 travelers, rounded up); meals per
   day = price_max × travelers for each planned restaurant + the remaining meals (up to `MEALS_PER_DAY`) at that day's
   average restaurant price (else city average); activities = price_max × travelers;
-  transport = total km between consecutive places × `TAXI_PRICE_PER_KM`. Use `Decimal`.
+  transport = km of every taxi ride (hotel → first stop, between stops, last stop → hotel) × `TAXI_PRICE_PER_KM`. Use `Decimal`.
 - Define `TripPlan` / `DayPlan` / `PlanItem` (place_id, day, order, time_slot) in `domain/` if no existing model fits.
 - [x] `tools/registry.py`: list of all tools and `export_schemas()` → `[{name, description, inputSchema}]` (MCP shape).
 - Tests: weather (respx mock + 1 live), search_places (filter + empty), distance (OSRM mock + haversine fallback),

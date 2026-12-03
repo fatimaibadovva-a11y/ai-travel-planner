@@ -279,7 +279,12 @@ def test_estimate_cost_with_known_numbers() -> None:
         two_day_plan(),
         travelers=3,
         places=places,
-        legs={(2, 3): LegDistance(Decimal("5"), 10, False)},
+        legs={
+            (1, 2): LegDistance(Decimal("2"), 4, False),
+            (2, 3): LegDistance(Decimal("5"), 10, False),
+            (3, 1): LegDistance(Decimal("3"), 6, False),
+            (1, 3): LegDistance(Decimal("4"), 8, False),
+        },
         city_restaurants=[],
         meals_per_day=3,
         taxi_price_per_km=Decimal("0.8"),
@@ -288,8 +293,25 @@ def test_estimate_cost_with_known_numbers() -> None:
     assert cost.accommodation == Decimal("200.00")  # 100 × 1 night × 2 rooms (3 travelers)
     assert cost.meals == Decimal("360.00")  # 20 × 3 travelers × 3 meals × 2 days
     assert cost.activities == Decimal("30.00")  # 10 × 3 travelers
-    assert cost.transport == Decimal("4.00")  # 5 km × 0.8
-    assert cost.total == Decimal("594.00") and cost.is_estimate
+    # Day 1: hotel → 2 → 3 → hotel = 2 + 5 + 3 km; day 2: hotel → 3 → hotel = 4 + 3 km; × 0.8
+    assert cost.transport == Decimal("13.60")
+    assert [sum(leg.distance_km for leg in d.rides()) for d in cost.days] == [10, 7]
+    assert cost.total == Decimal("603.60") and cost.is_estimate
+    assert sum(d.total for d in cost.days) + cost.accommodation == cost.total
+
+
+def test_trip_without_nights_has_no_hotel_rides() -> None:
+    places = {2: place(2, "attraction", "10"), 3: place(3, "restaurant", "20")}
+    plan = two_day_plan()
+    legs = {(2, 3): LegDistance(Decimal("5"), 10, False)}  # a hotel ride would be a KeyError
+
+    for hotel_id in (None, 1):
+        one_day = plan.model_copy(update={"days": plan.days[:1], "hotel_place_id": hotel_id})
+        known = places | {1: place(1, "hotel", "100")}
+        cost = calculate_cost(one_day, 3, known, legs, [], 3, Decimal("0.8"))
+
+        assert cost.transport == Decimal("4.00") and cost.accommodation == 0
+        assert cost.days[0].from_hotel is None and cost.days[0].to_hotel is None
 
 
 def test_validate_budget_over_and_under() -> None:

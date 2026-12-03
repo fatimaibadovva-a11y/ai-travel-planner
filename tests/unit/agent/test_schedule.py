@@ -105,6 +105,17 @@ def test_morning_restaurant_is_breakfast_only_as_the_first_stop() -> None:
     assert first_stop[0]["items"][5]["time"] == "19:00–20:15"
 
 
+def test_hotel_rides_start_and_end_every_day_of_a_trip_with_nights() -> None:
+    days, _, _ = schedule(DAY_1, DAY_2)
+
+    for shown in days:
+        timed = [r for r in shown["items"] if r["time"]]
+        assert timed[0]["name"].startswith("Oteldən taksi") and timed[0]["time"] == "09:30–09:37"
+        assert timed[1]["time"].startswith("09:37")
+        assert timed[-1]["name"].startswith("Otelə qayıdış")
+    assert "Oteldən" not in str(schedule(DAY_1)[0])  # one day, no nights
+
+
 def test_day_past_22_is_flagged() -> None:
     _, issues, _ = schedule(day(1, (2, "morning"), (5, "evening"), (6, "evening")))
 
@@ -153,7 +164,9 @@ def test_texts_follow_the_request_language() -> None:
     assert az_days[0]["header"] == "12 dekabr 2026, şənbə · 🌤️ maks. 9.2° / min. 1.0°"
     assert en_days[0]["header"] == "Saturday, 12 December 2026 · 🌤️ max 9.2° / min 1.0°"
     assert az_days[1]["header"].endswith("hava proqnozu yoxdur")  # no forecast for day 2
-    assert en_days[0]["items"][0]["price"] == "~30 AZN (2 people)"
+    assert en_days[0]["items"][0]["name"] == "Taxi from the hotel: 2.33 km, 7 min"
+    assert en_days[0]["items"][1]["price"] == "~30 AZN (2 people)"
+    assert "Oteldən taksi: 2.33 km, 7 dəq" in [r["name"] for r in az_days[0]["items"]]
     az, en = ([i.description for i in c.items] for c in (az_cost, en_cost))
     assert az[:3] == ["AZ1: 1 gecə × 1 otaq", "3 yemək/gün × 2 gün × 2 nəfər", "AZ2 × 2 nəfər"]
     assert en[:3] == ["EN1: 1 night × 1 room", "3 meals/day × 2 days × 2 people", "EN2 × 2 people"]

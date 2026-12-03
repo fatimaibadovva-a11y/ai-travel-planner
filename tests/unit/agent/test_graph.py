@@ -23,7 +23,7 @@ from langgraph.types import Command
 from tests.conftest import METEO, OSRM, use_seeded_env
 from tests.unit.agent.fake_llm import ScriptedLLM, tool_call
 from travel_planner import api
-from travel_planner.agent.graph import FIELD_LABELS, build_graph, graph_config
+from travel_planner.agent.graph import FIELD_LABELS, build_graph, describe_state, graph_config
 from travel_planner.db.connection import connect
 from travel_planner.db.repositories import CityRepository
 from travel_planner.domain import TripPlan
@@ -727,3 +727,21 @@ def test_bare_number_after_the_currency_question_is_planned_in_azn() -> None:
     state = run(llm, "5000", graph)
 
     assert state["trip"]["currency"] == "AZN" and state["budget_check"]["within_budget"] is True
+
+
+@pytest.mark.parametrize(
+    ("language", "note"),
+    [
+        ("az", "Büdcəyə Bakı şəhərinə gediş-gəliş daxil deyil."),
+        ("en", "The budget does not include travel to and from Baku."),
+    ],
+)
+def test_answer_data_says_what_the_budget_excludes(language: str, note: str) -> None:
+    llm = planning_llm()
+    llm.structured["ParsedRequest"] = [parsed(language=language)]
+
+    state = run(llm, "2 günlük Bakı səfəri")
+
+    assert describe_state(state)["budget_note"] == note
+    prompt = str(llm.seen[-1][-1].content)
+    assert note in prompt and "repeat budget_note" in prompt
