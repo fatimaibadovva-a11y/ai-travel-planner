@@ -33,12 +33,22 @@ from travel_planner.agent.graph import (
 )
 from travel_planner.agent.llm import MODEL_KEYS, LLMConfigError, get_llm, model_spec
 from travel_planner.agent.prompts import PROMPT_VERSION
+from travel_planner.agent.verdict import budget_sentence
 from travel_planner.config import load_settings
 from travel_planner.db.bootstrap import ensure_database
 from travel_planner.observability.logger import log_event
 from travel_planner.tools._base import current_run_id
 
-Status = Literal["done", "needs_input", "needs_approval", "limit", "error"]
+Status = Literal[
+    "done",
+    "over_budget",  # a plan is shown, but it does not fit the budget
+    "budget_unchecked",  # a plan is shown, but its budget could not be checked
+    "needs_input",
+    "needs_approval",
+    "limit",
+    "error",
+]
+VERDICT_STATUS: dict[str, Status] = {"over": "over_budget", "unchecked": "budget_unchecked"}
 DEFAULT_MODEL_KEY = "MODEL_CLAUDE"
 UI_DEFAULT_MODEL = "MODEL_SECOND"  # the cheapest model, because the online demo link is public
 
@@ -210,6 +220,9 @@ def _no_graph(thread_id: str, run_id: str, exc: Exception) -> dict[str, Any]:
     code = _report(run_id, thread_id, exc)
     return {
         "status": "error",
+        "intent": None,
+        "budget_verdict": None,
+        "service_notes": [],
         "answer": f"{ERROR_TEXT['az']} · {ERROR_TEXT['en']} ({code})",  # language not known yet
         "language": "az",
         "thread_id": thread_id,
@@ -242,6 +255,9 @@ def _result(
     snapshot = graph.get_state(config)  # type: ignore[arg-type]
     values: dict[str, Any] = dict(snapshot.values or {})
     language = values.get("language", "en")
+    verdict = values.get("budget_verdict")
+    if verdict:
+        verdict = {**verdict, "message": budget_sentence(verdict, language)}
     interrupts = list(getattr(snapshot, "interrupts", ()) or ())
 
     status: Status
@@ -255,10 +271,13 @@ def _result(
     elif values.get("intent") == "plan" and values.get("missing_fields"):
         status = "needs_input"
     else:
-        status = "done"
+        status = VERDICT_STATUS.get((verdict or {}).get("status", ""), "done")
 
     return {
         "status": status,
+        "intent": values.get("intent"),
+        "budget_verdict": verdict,
+        "service_notes": values.get("service_notes") or [],
         "answer": answer,
         "language": language,
         "thread_id": thread_id,

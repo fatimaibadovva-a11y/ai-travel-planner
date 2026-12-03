@@ -20,7 +20,7 @@ from travel_planner.domain import (
     TripPlan,
     ValidationIssue,
 )
-from travel_planner.tools.cost import CostEstimate, LegCost, group_price, hotel_rooms
+from travel_planner.tools.cost import CostEstimate, LegCost, group_price, hotel_rides, hotel_rooms
 from travel_planner.tools.distance import haversine_km
 
 DAY_START = 9 * 60 + 30
@@ -34,9 +34,14 @@ TEXT = {
         "free": "pulsuz",
         "people": "{n} nəfər",
         "per_night": "gecə",
-        "leg": "Taksi: {km} km, {min} dəq",
-        "from_hotel": "Oteldən taksi: {km} km, {min} dəq",
-        "to_hotel": "Otelə qayıdış, taksi: {km} km, {min} dəq",
+        "leg": "",
+        "from_hotel": "Oteldən · ",
+        "to_hotel": "Otelə qayıdış · ",
+        "ride": "{mode}: {km} km, {min} dəq",
+        "walk": "🚶 Piyada",
+        "public": "🚌 İctimai nəqliyyat",
+        "taxi": "🚕 Taksi",
+        "guess": " (təxmini)",
         "excluded": "Büdcəyə {city} şəhərinə gediş-gəliş daxil deyil.",
         "approximate": " (təxmini, düz xətt)",
         "free_time": "Sərbəst vaxt",
@@ -44,7 +49,7 @@ TEXT = {
         "free_before_dinner": "Sərbəst vaxt / şam yeməyinə hazırlıq",
         "other_meals": "Digər yeməklər (cədvəldən kənar): {n}",
         "temp": "maks. {max}° / min. {min}°",
-        "no_forecast": "hava proqnozu yoxdur",
+        "no_forecast": "Hava: proqnoz yoxdur",
         "outdoor": "Gün {n}: pis hava gözlənilir, amma bu yerlər açıq havadadır: {names}.",
         "late": "Gün {n} saat 22:00-dan sonra bitir ({end}).",
     },
@@ -52,9 +57,14 @@ TEXT = {
         "free": "free",
         "people": "{n} people",
         "per_night": "night",
-        "leg": "Taxi: {km} km, {min} min",
-        "from_hotel": "Taxi from the hotel: {km} km, {min} min",
-        "to_hotel": "Taxi back to the hotel: {km} km, {min} min",
+        "leg": "",
+        "from_hotel": "From the hotel · ",
+        "to_hotel": "Back to the hotel · ",
+        "ride": "{mode}: {km} km, {min} min",
+        "walk": "🚶 On foot",
+        "public": "🚌 Public transport",
+        "taxi": "🚕 Taxi",
+        "guess": " (approximate)",
         "excluded": "The budget does not include travel to and from {city}.",
         "approximate": " (approximate, straight line)",
         "free_time": "Free time",
@@ -62,7 +72,7 @@ TEXT = {
         "free_before_dinner": "Free time / before dinner",
         "other_meals": "Other meals (not scheduled): {n}",
         "temp": "max {max}° / min {min}°",
-        "no_forecast": "no weather forecast",
+        "no_forecast": "Weather: no forecast",
         "outdoor": "Day {n}: bad weather is expected, but these places are outdoors: {names}.",
         "late": "Day {n} ends after 22:00 ({end}).",
     },
@@ -209,15 +219,53 @@ def meal_anchors(stops: list[tuple[Place, TimeSlot]]) -> dict[int, int]:
     return {meals[0][0]: LUNCH, meals[-1][0]: DINNER} if meals else {}
 
 
+def day_name(number: int, language: str) -> str:
+    """ "1-ci gün" / "Day 1" (a trip has at most 14 days)."""
+    if language != "az":
+        return f"Day {number}"
+    endings = {3: "cü", 4: "cü", 6: "cı", 9: "cu", 10: "cu", 13: "cü", 14: "cü"}
+    return f"{number}-{endings.get(number, 'ci')} gün"
+
+
+def ride_changes(
+    plan: TripPlan,
+    places: Mapping[int, Place],
+    before: CostEstimate,
+    after: CostEstimate,
+    language: str,
+) -> list[str]:
+    """One line per ride whose mode changed, e.g. "1-ci gün: A → B 🚌 ... (4.2 km, 12 dəq)"."""
+    text = TEXT[language]
+    minutes = "dəq" if language == "az" else "min"
+    lines = []
+    for day, old, new in zip(plan.days, before.days, after.days, strict=True):
+        stops = [item.place_id for item in day.ordered_items]
+        first, last = hotel_rides(plan, day)
+        pairs = [pair for pair in (first, *zip(stops, stops[1:], strict=False), last) if pair]
+        for (a, b), was, now in zip(pairs, old.rides(), new.rides(), strict=True):
+            if was.mode != now.mode:
+                route = f"{places[a].display_name(language)} → {places[b].display_name(language)}"
+                details = f"({now.distance_km} km, {now.duration_min} {minutes})"
+                name = day_name(day.day_number, language)
+                lines.append(f"{name}: {route} {text[now.mode]} {details}")
+    return lines
+
+
 def ride_row(leg: LegCost, key: str, start: int, currency: str, language: str) -> dict[str, Any]:
     text = TEXT[language]
-    name = text[key].format(km=leg.distance_km, min=leg.duration_min)
+    km = f"≈{leg.distance_km}" if leg.fallback else leg.distance_km
+    name = text[key] + text["ride"].format(mode=text[leg.mode], km=km, min=leg.duration_min)
+    if leg.approximate:
+        name += text["approximate" if leg.fallback else "guess"]
     return {
         "time": f"{clock(start)}–{clock(start + leg.duration_min)}",
-        "name": name + (text["approximate"] if leg.approximate else ""),
+        "name": name,
         "category": "leg",
+        "mode": leg.mode,
         "indoor_outdoor": "",
-        "price": price_label(leg.amount, currency, language),
+        "price": f"0 {currency}"
+        if leg.mode == "walk"
+        else price_label(leg.amount, currency, language),
     }
 
 

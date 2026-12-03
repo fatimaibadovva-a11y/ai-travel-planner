@@ -49,6 +49,7 @@ def run_tool(name: str, args: BaseModel, body: Callable[[], BaseModel]) -> dict[
         duration_ms,
         "error" if is_error else "ok",
         result.message if is_error else None,  # type: ignore[attr-defined]
+        fallback_used=getattr(result, "approximate", None),  # only distance results have it
     )
     return result.model_dump(mode="json")
 

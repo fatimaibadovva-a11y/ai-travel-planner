@@ -43,11 +43,16 @@ class AgentState(TypedDict, total=False):
     problem_fields: list[str]  # missing fields that input_problem already asks for
     unavailable_city_answer: str | None  # unknown city or no places: ready answer, no planning
     weather: dict[str, Any] | None  # last get_weather result
+    weather_status: dict[str, Any] | None  # ok | partial (missing_dates) | unavailable (reason)
+    routing_status: dict[str, Any] | None  # ok | fallback (approximate_legs)
+    service_notes: list[dict[str, Any]]  # notes about failed services in this answer
     plan: dict[str, Any] | None  # TripPlan (JSON mode)
     allowed_place_ids: list[int]  # every place_id returned by search_places in this run
     plan_attempts: int
     cost: dict[str, Any] | None  # CostEstimate
     budget_check: dict[str, Any] | None  # BudgetCheck
+    budget_verdict: dict[str, Any] | None  # agent/verdict.py; None unless a plan is answered
+    use_public_transport: bool  # switched on by the fixer when a fare is set
     fix_round: int
     fix_exhausted: bool
     fix_log: list[str]

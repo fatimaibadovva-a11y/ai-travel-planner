@@ -34,7 +34,7 @@ def test_plan_trip_streams_node_and_tool_names_then_the_result(
     tools = {t for e in progress if e["node"] == "tools" for t in e["tools"]}
     assert {"get_weather", "search_places"} <= tools
     result = events[-1]["result"]
-    assert (result["status"], result["answer"]) == ("done", "FINAL ANSWER")
+    assert result["status"] == "done" and result["answer"].endswith("FINAL ANSWER")
     assert [d["day_number"] for d in result["data"]["plan"]["days"]] == [1, 2]
     assert result["data"]["budget_check"]["within_budget"] is True
 

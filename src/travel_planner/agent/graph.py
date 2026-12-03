@@ -62,17 +62,33 @@ from travel_planner.agent.prompts import (
 from travel_planner.agent.schedule import (
     budget_note,
     build_schedule,
+    day_name,
     hotel_price,
     optimize_day,
     optimize_route,
     outdoor_attractions,
+    ride_changes,
     weather_issues,
 )
+from travel_planner.agent.services import (
+    NOTES,
+    remove_weather_facts,
+    routing_status,
+    service_notes,
+    weather_failure,
+    weather_status,
+)
 from travel_planner.agent.state import AgentState, TripInfo
+from travel_planner.agent.verdict import (
+    budget_message,
+    budget_verdict,
+    claims_within_budget,
+)
+from travel_planner.config import load_settings
 from travel_planner.db.repositories import CityRepository, CountryRepository, PlaceRepository
 from travel_planner.domain import City, DayPlan, Place, PlanItem, TimeSlot, TripPlan
 from travel_planner.tools._base import current_language, known_cities, open_db
-from travel_planner.tools.cost import CostEstimate, estimate_cost, validate_budget
+from travel_planner.tools.cost import CostEstimate, estimate_cost, hotel_rooms, validate_budget
 from travel_planner.tools.places import search_places
 from travel_planner.tools.plan_update import UpdateTripDayInput, replace_day
 from travel_planner.tools.registry import LLM_TOOLS, QUESTION_TOOLS
@@ -209,6 +225,10 @@ CAPABILITIES = {
 """Given to the final answer for general questions (intent "other"), with the known cities."""
 CITY_SUFFIXES = ("ya", "yə", "a", "ə", "da", "də", "dan", "dən")
 """Azerbaijani case endings the model may leave on a city name, e.g. "Gəncəyə"."""
+ORDER_TEXT = {
+    "az": "yerlərin sırası dəyişdi, yol ucuzlaşdı",
+    "en": "new order of places, cheaper rides",
+}
 LIMIT_TEXT = {
     "az": "Bu sorğu üçün limitə çatdım (alət çağırışı və ya token). Daha sadə sorğu ilə yenidən "
     "cəhd edin.",
@@ -263,15 +283,6 @@ def _tool_results(messages: list[AnyMessage], name: str) -> list[dict[str, Any]]
             except (TypeError, ValueError):
                 continue
     return results
-
-
-def weather_unavailable_note(results: list[dict[str, Any]]) -> str:
-    """Why the plan has no forecast; ``results`` are the planner's failed get_weather calls."""
-    reason = results[-1].get("message", "unknown error") if results else "no forecast was returned"
-    return (
-        f"Weather forecast is unavailable (Open-Meteo: {reason}); "
-        "the plan does not take weather into account."
-    )
 
 
 def _is_tool_error(result: dict[str, Any]) -> bool:
@@ -397,17 +408,37 @@ def _swap_place(plan: TripPlan, old_id: int, new_id: int) -> TripPlan:
 PREVIEW_KEYS = ("new_total", "difference", "within_budget", "currency")
 
 
-def preview_cost(
-    plan: TripPlan, trip: TripInfo, current_cost: dict[str, Any] | None
-) -> dict[str, Any]:
+def cost_of(state: AgentState, plan: TripPlan, use_public: bool | None = None) -> dict[str, Any]:
+    """estimate_cost for a plan with the weather and transport settings of this trip."""
+    public = state.get("use_public_transport", False) if use_public is None else use_public
+    return estimate_cost.invoke(
+        {
+            "plan": plan.model_dump(mode="json"),
+            "travelers": _trip(state).travelers or 1,
+            "bad_weather_days": sorted(_bad_weather_days(state, plan)),
+            "use_public_transport": public,
+        }
+    )
+
+
+def keep_cheaper_order(
+    plan: TripPlan, candidate: TripPlan, transport: Callable[[TripPlan], Decimal | None]
+) -> TripPlan:
+    """The reordered plan only if its transport costs less; otherwise the plan as it was."""
+    if candidate == plan:
+        return plan
+    old, new = transport(plan), transport(candidate)
+    return candidate if old is not None and new is not None and new < old else plan
+
+
+def preview_cost(state: AgentState, plan: TripPlan) -> dict[str, Any]:
     """Cost of a proposed plan for the approval card. Nothing is stored in the state.
 
     Values are ``None`` when they are not known (cost error, or a budget in another currency).
     """
+    trip, current_cost = _trip(state), state.get("cost")
     preview: dict[str, Any] = dict.fromkeys(PREVIEW_KEYS)
-    cost = estimate_cost.invoke(
-        {"plan": plan.model_dump(mode="json"), "travelers": trip.travelers or 1}
-    )
+    cost = cost_of(state, plan)
     if _is_tool_error(cost):
         return preview
     preview |= {"new_total": cost["total"], "currency": cost["currency"]}
@@ -424,6 +455,53 @@ def preview_cost(
         )
         preview["within_budget"] = check["within_budget"]
     return preview
+
+
+def cheaper_hotel(state: AgentState, language: str) -> tuple[str, Decimal] | None:
+    """The city's cheapest hotel and its price for the stay, if cheaper than the planned one."""
+    plan, trip = _plan(state), _trip(state)
+    if not plan.hotel_place_id or plan.nights == 0 or not state.get("cost"):
+        return None
+    with open_db() as conn:
+        city = find_city(conn, plan.city)
+        if city is None:
+            return None
+        hotels = PlaceRepository(conn).search(city.city_id, limit=1, categories=["hotel"])
+    rooms = hotel_rooms(trip.travelers or 1)
+    price = hotels[0].estimated_price_max * rooms * plan.nights if hotels else None
+    if price is None or price >= Decimal(state["cost"]["accommodation"]):  # type: ignore[index]
+        return None
+    return hotels[0].display_name(language), price
+
+
+def guard_weather(state: AgentState, text: str) -> str:
+    """Remove weather facts for days without a forecast from the LLM's text."""
+    status = state.get("weather_status") or {"status": "ok"}
+    if status["status"] == "unavailable":
+        return remove_weather_facts(text)
+    if status["status"] == "partial":
+        plan = _plan(state)
+        missing = {date.fromisoformat(d) for d in status["missing_dates"]}
+        return remove_weather_facts(text, missing, plan.start_date, len(plan.days))
+    return text
+
+
+def checked_question_answer(
+    messages: list[AnyMessage], text: str, language: str
+) -> tuple[str, list[dict[str, Any]]]:
+    """Weather facts are allowed only if get_weather gave a forecast in this turn."""
+    results = _tool_results(messages, "get_weather")
+    if any(result.get("days") for result in results):
+        return text, []
+    status: dict[str, Any] | None = None
+    if results:
+        missing = sorted({d for r in results for d in r.get("out_of_horizon_dates", [])})
+        status = {"status": "partial" if missing else "unavailable", "missing_dates": missing}
+    notes = service_notes(status, None, question=True)
+    cleaned = remove_weather_facts(text)
+    parts = [*(note[f"message_{language}"] for note in notes), cleaned]
+    answer = "\n\n".join(part for part in parts if part)
+    return answer or (NOTES["weather_not_asked"][language] if text else text), notes
 
 
 def graph_config(thread_id: str, limits: Limits | None = None) -> RunnableConfig:
@@ -531,6 +609,8 @@ def build_graph(  # noqa: C901 - one closure per node keeps the wiring readable 
             "intent": parsed.intent,
             "tokens_used": tokens,
             "tool_calls": 0,
+            "budget_verdict": None,
+            "service_notes": [],
             "fix_round": 0,
             "fix_exhausted": False,
             "fix_log": [],
@@ -611,8 +691,11 @@ def build_graph(  # noqa: C901 - one closure per node keeps the wiring readable 
                 ],
                 "plan": None,
                 "weather": None,
+                "weather_status": None,
+                "routing_status": None,
                 "cost": None,
                 "budget_check": None,
+                "use_public_transport": False,
                 "allowed_place_ids": [],
             }
         return update
@@ -664,7 +747,9 @@ def build_graph(  # noqa: C901 - one closure per node keeps the wiring readable 
             "tokens_used": state.get("tokens_used", 0) + _tokens(response),
         }
         if not getattr(response, "tool_calls", None):
-            update["final_answer"] = _text(response)
+            language = state.get("language") or "en"
+            text, notes = checked_question_answer(state["messages"], _text(response), language)
+            update |= {"final_answer": text, "service_notes": notes}
         return update
 
     def question_tools(state: AgentState) -> dict[str, Any]:
@@ -759,10 +844,11 @@ def build_graph(  # noqa: C901 - one closure per node keeps the wiring readable 
                 ]
             return update
         update["plan"] = plan.model_dump(mode="json")
-        if weather is None:
-            # Only for an accepted plan: errors without a plan would skip the replanning attempt.
-            note = weather_unavailable_note(_tool_results(messages, "get_weather"))
-            update["errors"] = [*state.get("errors", []), note]
+        dates = [plan.start_date + timedelta(days=i) for i in range(len(plan.days))]
+        status = weather_status(weather, dates)
+        if status["status"] == "unavailable":
+            status |= weather_failure(_tool_results(messages, "get_weather"))
+        update["weather_status"] = status
         return update
 
     def improve_plan(state: AgentState) -> dict[str, Any]:
@@ -809,9 +895,17 @@ def build_graph(  # noqa: C901 - one closure per node keeps the wiring readable 
         }
 
     def compute(state: AgentState) -> dict[str, Any]:
+        update = compute_cost_and_check(state)
+        return {
+            **update,
+            "routing_status": routing_status(update["cost"]),
+            "budget_verdict": budget_verdict({**state, **update}),  # type: ignore[typeddict-item]
+        }
+
+    def compute_cost_and_check(state: AgentState) -> dict[str, Any]:
         _use_request_language(state)
         trip = _trip(state)
-        cost = estimate_cost.invoke({"plan": state["plan"], "travelers": trip.travelers})
+        cost = cost_of(state, _plan(state))
         if _is_tool_error(cost):
             return {
                 "cost": None,
@@ -835,7 +929,7 @@ def build_graph(  # noqa: C901 - one closure per node keeps the wiring readable 
         return {"cost": cost, "budget_check": check}
 
     def fixer(state: AgentState) -> dict[str, Any]:
-        """One fix round: swap each top cost item for the cheapest cheaper place of its category."""
+        """One fix round: cheaper transport first, then a cheaper place for each top cost item."""
         language = _use_request_language(state)
         trip, plan = _trip(state), _plan(state)
         places = _load_places(plan.place_ids())
@@ -843,6 +937,29 @@ def build_graph(  # noqa: C901 - one closure per node keeps the wiring readable 
         allowed = set(state.get("allowed_place_ids", []))
         changes: list[str] = []
         calls = 0
+        use_public = state.get("use_public_transport", False)
+
+        def transport_cost(candidate: TripPlan) -> Decimal | None:
+            cost = cost_of(state, candidate, use_public)
+            return None if _is_tool_error(cost) else Decimal(cost["transport"])
+
+        def reorder(current: TripPlan) -> TripPlan:
+            better = optimize_route(current, _load_places(current.place_ids()))
+            return keep_cheaper_order(current, better, transport_cost)
+
+        if not use_public and load_settings().public_transport_fare is not None:
+            taxi, public = cost_of(state, plan, False), cost_of(state, plan, True)
+            if not _is_tool_error(taxi) and not _is_tool_error(public):
+                before = CostEstimate.model_validate(taxi)
+                after = CostEstimate.model_validate(public)
+                if after.transport < before.transport:
+                    use_public = True
+                    changes += ride_changes(plan, places, before, after, language)
+        reordered = reorder(plan)
+        for old_day, new_day in zip(plan.days, reordered.days, strict=True):
+            if old_day != new_day:
+                changes.append(f"{day_name(old_day.day_number, language)}: {ORDER_TEXT[language]}")
+        plan = reordered
 
         def cheaper(category: str, current: Place, indoor: bool) -> dict[str, Any] | None:
             nonlocal calls
@@ -902,10 +1019,11 @@ def build_graph(  # noqa: C901 - one closure per node keeps the wiring readable 
                             f"restaurant: {current.display_name(language)} → {alt['name']}"
                         )
                         break
-        if changes:  # the new places may need another order
-            plan = optimize_route(plan, _load_places(plan.place_ids()))
+        if plan != reordered:  # the new places may need another order
+            plan = reorder(plan)
         return {
             "plan": plan.model_dump(mode="json"),
+            "use_public_transport": use_public,
             "fix_round": state.get("fix_round", 0) + 1,
             "fix_exhausted": not changes,
             "fix_log": [*state.get("fix_log", []), *changes],
@@ -999,7 +1117,7 @@ def build_graph(  # noqa: C901 - one closure per node keeps the wiring readable 
         new_plan = replace_day(UpdateTripDayInput(plan=plan, day_number=number, new_day=new_day))
         return {
             "pending_day": {
-                **preview_cost(new_plan, trip, state.get("cost")),
+                **preview_cost(state, new_plan),
                 "day_plan": new_day.model_dump(mode="json"),
                 "summary": [f"{i.time_slot.value}: {names[i.place_id]}" for i in new_day.items],
             },
@@ -1048,8 +1166,39 @@ def build_graph(  # noqa: C901 - one closure per node keeps the wiring readable 
             return {"limit_reached": True}  # the plan stays in the state; only the text is missing
         language = state.get("language", "en")
         data = describe_state(state)
+        # The fixer may have run after the last compute, so the verdict is worked out again here.
+        verdict = None
+        if state.get("plan") and state.get("intent") in ("plan", "update_day"):
+            verdict = budget_verdict(state)
+        fixed_text = ""
+        budget_note = (
+            "Give the trip total and the budget result. If the budget is exceeded, explain why and "
+            "suggest a bigger budget, fewer days or cheaper options. "
+        )
+        if verdict and verdict["status"] != "within":
+            fixed_text = budget_message(state, verdict, language, cheaper_hotel(state, language))
+            data.pop("budget_check", None)
+            budget_note = (
+                "The budget verdict, the numbers and the suggestions are already written above "
+                "your text by code. Do not repeat or contradict them: no verdict, no trip total, "
+                "no budget amount. Never write that the plan fits the budget. "
+            )
+        notes: list[dict[str, Any]] = []
+        if verdict:
+            notes = service_notes(state.get("weather_status"), state.get("routing_status"))
+            fixed_text = "\n\n".join(
+                [*([fixed_text] if fixed_text else []), *(n[f"message_{language}"] for n in notes)]
+            )
+        missing_weather_note = ""
+        if any(n["service"] == "weather" for n in notes):
+            missing_weather_note = (
+                "Code has already told the user which days have no weather forecast. Do not write "
+                "anything about the weather of those days (no temperature, rain, snow, sun, wind). "
+            )
         other_note = ""
         if state.get("intent") == "other":
+            # A short text answer: the plan kept in the thread is not part of it.
+            data = {key: data[key] for key in ("intent", "request", "trip", "errors")}
             with open_db() as conn:
                 data["known_cities"] = known_cities(conn, language)
             data["capabilities"] = CAPABILITIES
@@ -1079,12 +1228,13 @@ def build_graph(  # noqa: C901 - one closure per node keeps the wiring readable 
                 "plan.days write its header, then every entry of items in the given order on its "
                 "own line (time, name, price; travel legs and free time too), then day_total. "
                 "Copy times, names and prices exactly and never add descriptions of places. "
-                "Give the hotel with its price, the trip total and the budget result, "
+                "Give the hotel with its price, "
                 "and repeat budget_note and schedule_warnings if there are any. "
                 + errors_note
                 + weather_note
-                + "Say that prices are sample estimates. If the budget is exceeded, "
-                "explain why and suggest a bigger budget, fewer days or cheaper options. "
+                + missing_weather_note
+                + "Say that prices are sample estimates. "
+                + budget_note
                 + other_note
                 + "\n\nDATA (JSON):\n"
                 + json.dumps(data, ensure_ascii=False, default=str)
@@ -1092,7 +1242,15 @@ def build_graph(  # noqa: C901 - one closure per node keeps the wiring readable 
         ]
         response = llm.invoke(prompt)
         text = _text(response)
+        if verdict and verdict["status"] != "within" and claims_within_budget(text):
+            text = ""  # contradicts the verdict: only the code-generated message is shown
+        if verdict:
+            text = guard_weather(state, text)
+        if fixed_text:
+            text = f"{fixed_text}\n\n{text}".strip()
         return {
+            "budget_verdict": verdict,
+            "service_notes": notes,
             "final_answer": text,
             "messages": [AIMessage(text)],
             "tokens_used": state.get("tokens_used", 0) + _tokens(response),

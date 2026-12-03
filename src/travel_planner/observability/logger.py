@@ -22,6 +22,7 @@ def log_event(
     status: str,
     error: str | None = None,
     log_dir: Path | None = None,
+    fallback_used: bool | None = None,
 ) -> None:
     """Append one line: ``ts, run_id, tool, args, duration_ms, status, error``."""
     directory = log_dir or load_settings().log_dir
@@ -35,6 +36,8 @@ def log_event(
         "status": status,
         "error": error,
     }
+    if fallback_used is not None:  # routing only: a straight-line estimate replaced OSRM
+        event["fallback_used"] = fallback_used
     line = json.dumps(event, ensure_ascii=False, default=str)
     with (directory / LOG_FILE_NAME).open("a", encoding="utf-8") as f:
         f.write(line + "\n")

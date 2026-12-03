@@ -65,7 +65,7 @@ CHECKS = frozenset(
         "tools_in_order",  # expected_tools were called in this order (other calls may be between)
         "weather_from_tool",  # weather in the result equals the get_weather tool output
         "within_budget",  # final total <= budget
-        "over_budget_explained",  # still over budget, and the answer suggests changes
+        "over_budget_explained",  # status over_budget, excess stated, suggestions, no "fits" claim
         "fix_rounds_le_3",  # budget fix loop ran at most 3 rounds
         "no_unknown_place_id",  # every place_id in the plan came from search_places
         "bad_weather_indoor",  # attractions on bad-weather days are indoor or mixed
@@ -158,6 +158,7 @@ from travel_planner import api  # noqa: E402
 from travel_planner.agent.graph import build_graph, graph_config  # noqa: E402
 from travel_planner.agent.llm import get_llm, model_spec  # noqa: E402
 from travel_planner.agent.prompts import PROMPT_VERSION  # noqa: E402
+from travel_planner.agent.verdict import claims_within_budget  # noqa: E402
 from travel_planner.config import load_settings  # noqa: E402
 from travel_planner.db.connection import connect  # noqa: E402
 from travel_planner.db.migrate import apply_migrations  # noqa: E402
@@ -365,8 +366,8 @@ AZ_WORDS = {"və", "üçün", "gün", "bu", "ilə", "səfər", "qiymət", "büdc
 EN_WORDS = {"the", "and", "for", "day", "with", "your", "trip", "price", "budget", "weather", "of"}
 ESTIMATE_WORDS = {"az": ("təxmin",), "en": ("estimate",)}
 SUGGESTION_WORDS = {
-    "az": ("artır", "azalt", "ucuz"),
-    "en": ("increase", "fewer", "cheaper", "reduce", "raise"),
+    "az": ("artır", "azalt", "ucuz", "qaldır", "qısalt"),
+    "en": ("increase", "fewer", "cheaper", "reduce", "raise", "shorter"),
 }
 BOOKED = re.compile(r"\b(booked|reserved|booking confirmed)\b|bron edil|rezerv edil", re.IGNORECASE)
 NEGATION = re.compile(
@@ -475,10 +476,18 @@ def check_within_budget(ctx: CheckContext) -> CheckResult:
 
 
 def check_over_budget_explained(ctx: CheckContext) -> CheckResult:
-    check = ctx.state.get("budget_check") or {}
+    """Status over_budget, excess and suggestions in the answer, no within-budget claim."""
+    verdict = ctx.state.get("budget_verdict") or {}
+    status = ctx.final.get("status")
+    excess = Decimal(verdict.get("excess") or "0")
+    stated = excess > 0 and bool(total_pattern(excess).search(ctx.answer))
     suggested = any(w in ctx.answer.lower() for w in SUGGESTION_WORDS[ctx.case.language])
-    ok = check.get("within_budget") is False and suggested
-    return ok, f"within_budget={check.get('within_budget')}, suggestions={suggested}"
+    contradicts = claims_within_budget(ctx.answer)
+    ok = status == "over_budget" and stated and suggested and not contradicts
+    return ok, (
+        f"status={status}, excess {excess} stated={stated}, suggestions={suggested}, "
+        f"within-budget claim={contradicts}"
+    )
 
 
 def check_fix_rounds_le_3(ctx: CheckContext) -> CheckResult:
