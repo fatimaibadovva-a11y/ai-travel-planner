@@ -115,6 +115,9 @@ eval/                       test_cases.yaml, run_eval.py, report.py, results/
 docs/                       design, evaluation report, prompt changelog, progress log
 ```
 
+`run_eval.py` writes the git commit into every result row and refuses to run with uncommitted changes
+(use `--allow-dirty` to override). `eval/report.py` warns when its runs come from different commits.
+
 ## Cities
 
 A trip can be planned in **Baku, Sheki, Gabala, Ganja, Shamakhi, Quba, Qusar, Zaqatala, Ismayilli, Sumgait,
