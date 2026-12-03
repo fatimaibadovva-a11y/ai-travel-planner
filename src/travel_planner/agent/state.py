@@ -43,6 +43,9 @@ class AgentState(TypedDict, total=False):
     problem_fields: list[str]  # missing fields that input_problem already asks for
     unavailable_city_answer: str | None  # unknown city or no places: ready answer, no planning
     weather: dict[str, Any] | None  # last get_weather result
+    weather_status: dict[str, Any] | None  # ok | partial (missing_dates) | unavailable (reason)
+    routing_status: dict[str, Any] | None  # ok | fallback (approximate_legs)
+    service_notes: list[dict[str, Any]]  # notes about failed services in this answer
     plan: dict[str, Any] | None  # TripPlan (JSON mode)
     allowed_place_ids: list[int]  # every place_id returned by search_places in this run
     plan_attempts: int

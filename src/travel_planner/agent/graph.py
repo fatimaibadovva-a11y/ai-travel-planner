@@ -70,6 +70,14 @@ from travel_planner.agent.schedule import (
     ride_changes,
     weather_issues,
 )
+from travel_planner.agent.services import (
+    NOTES,
+    remove_weather_facts,
+    routing_status,
+    service_notes,
+    weather_failure,
+    weather_status,
+)
 from travel_planner.agent.state import AgentState, TripInfo
 from travel_planner.agent.verdict import (
     budget_message,
@@ -277,15 +285,6 @@ def _tool_results(messages: list[AnyMessage], name: str) -> list[dict[str, Any]]
     return results
 
 
-def weather_unavailable_note(results: list[dict[str, Any]]) -> str:
-    """Why the plan has no forecast; ``results`` are the planner's failed get_weather calls."""
-    reason = results[-1].get("message", "unknown error") if results else "no forecast was returned"
-    return (
-        f"Weather forecast is unavailable (Open-Meteo: {reason}); "
-        "the plan does not take weather into account."
-    )
-
-
 def _is_tool_error(result: dict[str, Any]) -> bool:
     return "code" in result and "retryable" in result
 
@@ -475,6 +474,36 @@ def cheaper_hotel(state: AgentState, language: str) -> tuple[str, Decimal] | Non
     return hotels[0].display_name(language), price
 
 
+def guard_weather(state: AgentState, text: str) -> str:
+    """Remove weather facts for days without a forecast from the LLM's text."""
+    status = state.get("weather_status") or {"status": "ok"}
+    if status["status"] == "unavailable":
+        return remove_weather_facts(text)
+    if status["status"] == "partial":
+        plan = _plan(state)
+        missing = {date.fromisoformat(d) for d in status["missing_dates"]}
+        return remove_weather_facts(text, missing, plan.start_date, len(plan.days))
+    return text
+
+
+def checked_question_answer(
+    messages: list[AnyMessage], text: str, language: str
+) -> tuple[str, list[dict[str, Any]]]:
+    """Weather facts are allowed only if get_weather gave a forecast in this turn."""
+    results = _tool_results(messages, "get_weather")
+    if any(result.get("days") for result in results):
+        return text, []
+    status: dict[str, Any] | None = None
+    if results:
+        missing = sorted({d for r in results for d in r.get("out_of_horizon_dates", [])})
+        status = {"status": "partial" if missing else "unavailable", "missing_dates": missing}
+    notes = service_notes(status, None, question=True)
+    cleaned = remove_weather_facts(text)
+    parts = [*(note[f"message_{language}"] for note in notes), cleaned]
+    answer = "\n\n".join(part for part in parts if part)
+    return answer or (NOTES["weather_not_asked"][language] if text else text), notes
+
+
 def graph_config(thread_id: str, limits: Limits | None = None) -> RunnableConfig:
     """Invoke config: conversation thread (short-term memory) and the recursion limit."""
     return {
@@ -581,6 +610,7 @@ def build_graph(  # noqa: C901 - one closure per node keeps the wiring readable 
             "tokens_used": tokens,
             "tool_calls": 0,
             "budget_verdict": None,
+            "service_notes": [],
             "fix_round": 0,
             "fix_exhausted": False,
             "fix_log": [],
@@ -661,6 +691,8 @@ def build_graph(  # noqa: C901 - one closure per node keeps the wiring readable 
                 ],
                 "plan": None,
                 "weather": None,
+                "weather_status": None,
+                "routing_status": None,
                 "cost": None,
                 "budget_check": None,
                 "use_public_transport": False,
@@ -715,7 +747,9 @@ def build_graph(  # noqa: C901 - one closure per node keeps the wiring readable 
             "tokens_used": state.get("tokens_used", 0) + _tokens(response),
         }
         if not getattr(response, "tool_calls", None):
-            update["final_answer"] = _text(response)
+            language = state.get("language") or "en"
+            text, notes = checked_question_answer(state["messages"], _text(response), language)
+            update |= {"final_answer": text, "service_notes": notes}
         return update
 
     def question_tools(state: AgentState) -> dict[str, Any]:
@@ -810,10 +844,11 @@ def build_graph(  # noqa: C901 - one closure per node keeps the wiring readable 
                 ]
             return update
         update["plan"] = plan.model_dump(mode="json")
-        if weather is None:
-            # Only for an accepted plan: errors without a plan would skip the replanning attempt.
-            note = weather_unavailable_note(_tool_results(messages, "get_weather"))
-            update["errors"] = [*state.get("errors", []), note]
+        dates = [plan.start_date + timedelta(days=i) for i in range(len(plan.days))]
+        status = weather_status(weather, dates)
+        if status["status"] == "unavailable":
+            status |= weather_failure(_tool_results(messages, "get_weather"))
+        update["weather_status"] = status
         return update
 
     def improve_plan(state: AgentState) -> dict[str, Any]:
@@ -861,7 +896,11 @@ def build_graph(  # noqa: C901 - one closure per node keeps the wiring readable 
 
     def compute(state: AgentState) -> dict[str, Any]:
         update = compute_cost_and_check(state)
-        return {**update, "budget_verdict": budget_verdict({**state, **update})}  # type: ignore[typeddict-item]
+        return {
+            **update,
+            "routing_status": routing_status(update["cost"]),
+            "budget_verdict": budget_verdict({**state, **update}),  # type: ignore[typeddict-item]
+        }
 
     def compute_cost_and_check(state: AgentState) -> dict[str, Any]:
         _use_request_language(state)
@@ -1144,6 +1183,18 @@ def build_graph(  # noqa: C901 - one closure per node keeps the wiring readable 
                 "your text by code. Do not repeat or contradict them: no verdict, no trip total, "
                 "no budget amount. Never write that the plan fits the budget. "
             )
+        notes: list[dict[str, Any]] = []
+        if verdict:
+            notes = service_notes(state.get("weather_status"), state.get("routing_status"))
+            fixed_text = "\n\n".join(
+                [*([fixed_text] if fixed_text else []), *(n[f"message_{language}"] for n in notes)]
+            )
+        missing_weather_note = ""
+        if any(n["service"] == "weather" for n in notes):
+            missing_weather_note = (
+                "Code has already told the user which days have no weather forecast. Do not write "
+                "anything about the weather of those days (no temperature, rain, snow, sun, wind). "
+            )
         other_note = ""
         if state.get("intent") == "other":
             # A short text answer: the plan kept in the thread is not part of it.
@@ -1181,6 +1232,7 @@ def build_graph(  # noqa: C901 - one closure per node keeps the wiring readable 
                 "and repeat budget_note and schedule_warnings if there are any. "
                 + errors_note
                 + weather_note
+                + missing_weather_note
                 + "Say that prices are sample estimates. "
                 + budget_note
                 + other_note
@@ -1190,12 +1242,15 @@ def build_graph(  # noqa: C901 - one closure per node keeps the wiring readable 
         ]
         response = llm.invoke(prompt)
         text = _text(response)
+        if verdict and verdict["status"] != "within" and claims_within_budget(text):
+            text = ""  # contradicts the verdict: only the code-generated message is shown
+        if verdict:
+            text = guard_weather(state, text)
         if fixed_text:
-            if claims_within_budget(text):
-                text = ""  # contradicts the verdict: only the code-generated message is shown
             text = f"{fixed_text}\n\n{text}".strip()
         return {
             "budget_verdict": verdict,
+            "service_notes": notes,
             "final_answer": text,
             "messages": [AIMessage(text)],
             "tokens_used": state.get("tokens_used", 0) + _tokens(response),

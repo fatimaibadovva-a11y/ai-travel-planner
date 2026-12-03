@@ -170,7 +170,7 @@ def test_texts_follow_the_request_language() -> None:
 
     assert az_days[0]["header"] == "12 dekabr 2026, şənbə · 🌤️ maks. 9.2° / min. 1.0°"
     assert en_days[0]["header"] == "Saturday, 12 December 2026 · 🌤️ max 9.2° / min 1.0°"
-    assert az_days[1]["header"].endswith("hava proqnozu yoxdur")  # no forecast for day 2
+    assert az_days[1]["header"].endswith("Hava: proqnoz yoxdur")  # no forecast for day 2
     assert en_days[0]["items"][0]["name"] == "From the hotel · 🚕 Taxi: 2.33 km, 7 min"
     assert en_days[0]["items"][1]["price"] == "~30 AZN (2 people)"
     assert "Oteldən · 🚕 Taksi: 2.33 km, 7 dəq" in [r["name"] for r in az_days[0]["items"]]

@@ -152,7 +152,8 @@ def test_llm_text_that_contradicts_the_verdict_is_dropped(
 def test_within_budget_is_done_without_over_budget_text(monkeypatch: pytest.MonkeyPatch) -> None:
     result, _ = ask(monkeypatch, planning_llm(budget=5000))
 
-    assert (result["status"], result["answer"]) == ("done", "FINAL ANSWER")
+    assert result["status"] == "done" and result["answer"].endswith("FINAL ANSWER")
+    assert "Büdcəyə uyğun plan tapılmadı" not in result["answer"]
     assert result["budget_verdict"]["status"] == "within"
 
 

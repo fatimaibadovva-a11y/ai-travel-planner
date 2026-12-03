@@ -82,6 +82,7 @@ TEXTS: dict[str, dict[str, Any]] = {
         "over_option": "Büdcəni aşan ən ucuz variant",
         "within_budget": "Plan büdcəyə sığır. Qalır: {amount}.",
         "excess_row": "Büdcə / Artıq xərc",
+        "approximate": "təxmini",
         "weather_swaps": "Pis hava üçün dəyişdirilən yerlər: {n}",
         "fixes": "Büdcə düzəlişi: {n} raund",
         "no_fix": (
@@ -200,6 +201,7 @@ TEXTS: dict[str, dict[str, Any]] = {
         "over_option": "Cheapest option found (over budget)",
         "within_budget": "The plan fits the budget. Remaining: {amount}.",
         "excess_row": "Budget / Excess",
+        "approximate": "approximate",
         "weather_swaps": "Places swapped because of bad weather: {n}",
         "fixes": "Budget fixes: {n} round(s)",
         "no_fix": (
@@ -448,6 +450,13 @@ def show_verdict(verdict: dict[str, Any] | None, lang: str) -> None:
         st.success(t["within_budget"].format(amount=amount))
 
 
+def show_service_notes(notes: list[dict[str, Any]], lang: str) -> None:
+    """Banners about services that failed: weather as a warning, routing as information."""
+    for note in notes:
+        box = st.warning if note["service"] == "weather" else st.info
+        box(note[f"message_{lang}"])
+
+
 def show_plan(
     data: dict[str, Any], lang: str, request_lang: str, verdict: dict[str, Any] | None = None
 ) -> None:
@@ -497,7 +506,7 @@ def show_plan(
     if swaps := data.get("weather_log"):
         with st.expander(t["weather_swaps"].format(n=len(swaps))):
             st.write("\n".join(f"- {translate_prefix(line, t['categories'])}" for line in swaps))
-    if weather:
+    if weather.get("days"):
         st.caption(
             t["weather_source"].format(
                 source=weather.get("source"), fetched=weather.get("fetched_at")
@@ -535,6 +544,9 @@ def show_plan(
     if data.get("budget_note"):
         st.info(data["budget_note"])
     cost_items = pd.DataFrame(cost["items"])
+    if cost.get("transport_approximate"):
+        rides = cost_items["category"] == "transport"
+        cost_items.loc[rides, "description"] += f" (≈ {t['approximate']})"
     if "category" in cost_items:
         cost_items["category"] = cost_items["category"].map(
             lambda v: t["cost_categories"].get(v, v)
@@ -646,6 +658,7 @@ for index, message in enumerate(messages):
             if reject_col.button(T["reject"]):
                 send(api.approve_update(thread, False, model_key), T["you_rejected"], lang)
         if should_show_plan(result):
+            show_service_notes(result.get("service_notes", []), lang)
             show_plan(data, lang, result.get("language") or lang, result.get("budget_verdict"))
 
 has_plan = bool(result and (result.get("data") or {}).get("plan"))

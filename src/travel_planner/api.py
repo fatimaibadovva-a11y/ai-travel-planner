@@ -222,6 +222,7 @@ def _no_graph(thread_id: str, run_id: str, exc: Exception) -> dict[str, Any]:
         "status": "error",
         "intent": None,
         "budget_verdict": None,
+        "service_notes": [],
         "answer": f"{ERROR_TEXT['az']} · {ERROR_TEXT['en']} ({code})",  # language not known yet
         "language": "az",
         "thread_id": thread_id,
@@ -276,6 +277,7 @@ def _result(
         "status": status,
         "intent": values.get("intent"),
         "budget_verdict": verdict,
+        "service_notes": values.get("service_notes") or [],
         "answer": answer,
         "language": language,
         "thread_id": thread_id,

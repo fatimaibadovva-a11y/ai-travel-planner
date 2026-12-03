@@ -284,6 +284,42 @@ def test_budget_verdict_box_and_label(
     assert ("Büdcə / Artıq xərc" in set(cost_table["kateqoriya"])) is (status == "over_budget")
 
 
+def test_service_notes_are_banners_and_missing_weather_has_no_icon() -> None:
+    notes = [
+        {
+            "service": "weather",
+            "status": "unavailable",
+            "message_az": "HAVA YOX",
+            "message_en": "x",
+        },
+        {"service": "routing", "status": "fallback", "message_az": "OSRM YOX", "message_en": "y"},
+    ]
+    day = {**RESULT["data"]["plan"]["days"][0], "header": "12 dekabr · Hava: proqnoz yoxdur"}
+    data = {
+        **RESULT["data"],
+        "plan": {**RESULT["data"]["plan"], "days": [day]},
+        "weather": None,
+        "cost": {
+            **RESULT["data"]["cost"],
+            "transport_approximate": True,
+            "items": [
+                {"category": "transport", "description": "taksi", "amount": "5", "place_id": None}
+            ],
+        },
+    }
+    app = AppTest.from_file(str(APP), default_timeout=60)
+    app.session_state["messages"] = MESSAGES
+    app.session_state["result"] = {**RESULT, "data": data, "service_notes": notes}
+    app.run()
+
+    assert not app.exception
+    assert app.warning[0].value == "HAVA YOX" and app.info[0].value == "OSRM YOX"
+    text = all_markdown(app) + "".join(c.value for c in app.caption)
+    assert "Hava: proqnoz yoxdur" in text
+    assert "Open-Meteo ·" not in text and "Yağış ehtimalı" not in text
+    assert app.dataframe[-1].value["izah"][0] == "taksi (≈ təxmini)"
+
+
 # --- online demo ---------------------------------------------------------------------------------
 
 

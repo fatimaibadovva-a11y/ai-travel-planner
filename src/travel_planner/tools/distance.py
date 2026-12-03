@@ -17,6 +17,7 @@ from pydantic import BaseModel, Field
 from travel_planner.config import load_settings
 from travel_planner.db.repositories import PlaceRepository
 from travel_planner.domain import ErrorCode, GeoPoint
+from travel_planner.observability.logger import log_event
 from travel_planner.tools._base import ToolCallError, current_run_id, open_db, run_tool
 from travel_planner.tools._http import HttpError, get_json
 
@@ -135,6 +136,16 @@ def _measure(args: DistanceInput, routes: _RunRoutes) -> DistanceResult:
             )
     except HttpError as exc:
         # Retryable = the server did not answer. A rejected request concerns only this leg.
+        if not routes.osrm_down:  # one line for the failed call, not for the skipped ones
+            log_event(
+                current_run_id.get(),
+                "osrm",
+                args.model_dump(),
+                0,
+                "error",
+                exc.message,
+                fallback_used=True,
+            )
         routes.osrm_down = routes.osrm_down or exc.retryable
     except (KeyError, IndexError, TypeError):
         pass  # unexpected payload for this leg
