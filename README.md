@@ -144,8 +144,8 @@ line and `ToolError` results. The Streamlit app and the agent do not use it.
 
 ## Online demo
 
-Link: _to be added after the first deployment_ (`https://<subdomain>.streamlit.app`). This is an **online demo,
-not production**: no user accounts, sample prices, and conversations are lost when the container restarts.
+Link: <https://ai-travel-planner-ltysn58gnev2xrjsbxndu7.streamlit.app/> (password required). This is an
+**online demo, not production**: no user accounts, sample prices, and conversations are lost when the container restarts.
 
 **Deploy on Streamlit Community Cloud** ([docs](https://docs.streamlit.io/deploy/streamlit-community-cloud)):
 
