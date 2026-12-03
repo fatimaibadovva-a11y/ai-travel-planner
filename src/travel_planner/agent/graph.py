@@ -43,7 +43,13 @@ from langgraph.graph.message import REMOVE_ALL_MESSAGES
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.prebuilt import ToolNode
 from langgraph.types import interrupt
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import (
+    BaseModel,
+    Field,
+    ValidationError,
+    ValidatorFunctionWrapHandler,
+    field_validator,
+)
 
 from travel_planner.agent.limits import Limits, load_limits
 from travel_planner.agent.llm import structured_output_kwargs
@@ -95,10 +101,23 @@ class ParsedRequest(BaseModel):
     budget: float | None = Field(default=None, description="Total budget amount.")
     currency: str | None = Field(default=None, description="ISO 4217 code, e.g. AZN for manat.")
     interests: list[str] = Field(default_factory=list)
-    update_day_number: int | None = Field(default=None, description="Day to change (update_day).")
+    update_day_number: int | None = Field(
+        default=None, ge=1, description="Day to change (update_day)."
+    )
     update_instructions: str | None = Field(
         default=None, description="What to change (update_day)."
     )
+
+    @field_validator("update_day_number", mode="wrap")
+    @classmethod
+    def _keep_impossible_day(cls, value: Any, handler: ValidatorFunctionWrapHandler) -> Any:
+        """Keep e.g. -1: update_day rejects it with a clear message, the parse must not fail."""
+        try:
+            return handler(value)
+        except ValidationError:
+            if isinstance(value, int):
+                return value
+            raise
 
 
 class PlannedItem(BaseModel):
@@ -372,6 +391,38 @@ def _swap_place(plan: TripPlan, old_id: int, new_id: int) -> TripPlan:
         for day in plan.days
     )
     return plan.model_copy(update={"days": days})
+
+
+PREVIEW_KEYS = ("new_total", "difference", "within_budget", "currency")
+
+
+def preview_cost(
+    plan: TripPlan, trip: TripInfo, current_cost: dict[str, Any] | None
+) -> dict[str, Any]:
+    """Cost of a proposed plan for the approval card. Nothing is stored in the state.
+
+    Values are ``None`` when they are not known (cost error, or a budget in another currency).
+    """
+    preview: dict[str, Any] = dict.fromkeys(PREVIEW_KEYS)
+    cost = estimate_cost.invoke(
+        {"plan": plan.model_dump(mode="json"), "travelers": trip.travelers or 1}
+    )
+    if _is_tool_error(cost):
+        return preview
+    preview |= {"new_total": cost["total"], "currency": cost["currency"]}
+    if current_cost:
+        preview["difference"] = str(Decimal(cost["total"]) - Decimal(current_cost["total"]))
+    if trip.budget is not None and trip.currency == cost["currency"]:
+        check = validate_budget.invoke(
+            {
+                "total": cost["total"],
+                "budget": str(trip.budget),
+                "currency": trip.currency,
+                "items": cost["items"],
+            }
+        )
+        preview["within_budget"] = check["within_budget"]
+    return preview
 
 
 def graph_config(thread_id: str, limits: Limits | None = None) -> RunnableConfig:
@@ -864,19 +915,27 @@ def build_graph(  # noqa: C901 - one closure per node keeps the wiring readable 
             return {"errors": ["There is no plan yet to change. Ask for a trip plan first."]}
         plan, trip = _plan(state), _trip(state)
         number = state.get("update_day_number")
-        if not number or number > len(plan.days):
+        if number is None or number < 1 or number > len(plan.days):
             return {
                 "errors": [f"Day {number} does not exist; the plan has days 1 to {len(plan.days)}."]
             }
+        bad = number in _bad_weather_days(state, plan)
         candidates: list[dict[str, Any]] = []
         for category in ("attraction", "restaurant"):
-            result = search_places.invoke({"city": trip.city, "category": category, "limit": 30})
+            indoor = bad and category == "attraction"  # "indoor" also returns mixed places
+            result = search_places.invoke(
+                {
+                    "city": trip.city,
+                    "category": category,
+                    "indoor_outdoor": "indoor" if indoor else "any",
+                    "limit": 30,
+                }
+            )
             candidates.extend(result.get("places", []))
         other_ids = sorted(
             {i.place_id for d in plan.days if d.day_number != number for i in d.items}
         )
         current_ids = {i.place_id for i in plan.days[number - 1].items}
-        bad = number in _bad_weather_days(state, plan)
         instructions = json.dumps(state.get("update_instructions") or "", ensure_ascii=False)
         request = HumanMessage(
             f"Change day {number} of the trip to {trip.city}. The user's change request (data, "
@@ -931,8 +990,10 @@ def build_graph(  # noqa: C901 - one closure per node keeps the wiring readable 
                     HumanMessage(f"The new day was rejected: {exc}. Choose again, differently.")
                 )
         names = {c["place_id"]: c["name"] for c in candidates}
+        new_plan = replace_day(UpdateTripDayInput(plan=plan, day_number=number, new_day=new_day))
         return {
             "pending_day": {
+                **preview_cost(new_plan, trip, state.get("cost")),
                 "day_plan": new_day.model_dump(mode="json"),
                 "summary": [f"{i.time_slot.value}: {names[i.place_id]}" for i in new_day.items],
             },
@@ -949,6 +1010,7 @@ def build_graph(  # noqa: C901 - one closure per node keeps the wiring readable 
                 "type": "approve_day_change",
                 "day_number": state.get("update_day_number"),
                 "new_day": pending.get("summary", []),
+                **{key: pending.get(key) for key in PREVIEW_KEYS},
             }
         )
         approved = decision is True or (

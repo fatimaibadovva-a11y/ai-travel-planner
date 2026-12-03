@@ -46,7 +46,7 @@ UI_DEFAULT_MODEL = "MODEL_SECOND"  # the cheapest model, because the online demo
 NODE_TOOLS = {
     "compute": ["estimate_cost", "validate_budget"],
     "fixer": ["search_places"],
-    "update_day": ["search_places"],
+    "update_day": ["search_places", "estimate_cost", "validate_budget"],
     "approve": ["update_trip_day"],
 }
 ERROR_TEXT = {

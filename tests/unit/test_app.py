@@ -163,6 +163,41 @@ def test_approval_buttons_appear_while_a_day_change_waits() -> None:
     assert not app.exception
     assert {"Təsdiq et", "İmtina"} <= {b.label for b in app.button}
     assert "səhər: Carpet Museum" in "".join(w.value for w in app.warning)
+    assert "hesablana bilmədi" in "".join(c.value for c in app.caption)  # no cost in this payload
+
+
+@pytest.mark.parametrize(
+    ("lang", "within", "texts"),
+    [
+        ("az", False, ["900.00 AZN", "+120.50 AZN", "büdcəni aşır"]),
+        ("en", True, ["900.00 AZN", "+120.50 AZN", "fits the budget"]),
+    ],
+)
+def test_approval_card_shows_the_cost_impact(lang: str, within: bool, texts: list[str]) -> None:
+    app = AppTest.from_file(str(APP), default_timeout=60)
+    app.session_state["ui_lang"] = lang
+    app.session_state["messages"] = [
+        *MESSAGES,
+        {"role": "assistant", "content": "", "steps": [], "status": "needs_approval"},
+    ]
+    app.session_state["result"] = {
+        **RESULT,
+        "status": "needs_approval",
+        "pending_approval": {
+            "day_number": 2,
+            "new_day": ["morning: Carpet Museum"],
+            "new_total": "900.00",
+            "difference": "120.50",
+            "within_budget": within,
+            "currency": "AZN",
+        },
+    }
+    app.run()
+
+    assert not app.exception
+    shown = " ".join(box.value for box in (*app.info, *app.error))
+    assert all(text in shown for text in texts)
+    assert len(app.error) == (0 if within else 1)
 
 
 @pytest.mark.parametrize(

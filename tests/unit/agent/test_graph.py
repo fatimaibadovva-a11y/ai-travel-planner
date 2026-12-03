@@ -6,6 +6,7 @@ restaurants 5 Sedef (35), 7 Paris Bistro (70), 8 Chio Chio San (55), 9 Pizza Hut
 14 History Museum (10), 17 Fountains Square (0), 18 Flame Towers (0). Prices are price_max in AZN.
 """
 
+import json
 import sqlite3
 from collections.abc import Iterator
 from datetime import date, timedelta
@@ -505,7 +506,7 @@ def change_day_2(*choices: list[dict[str, Any]]) -> tuple[dict[str, Any], dict[s
     llm.structured["ParsedRequest"] = [parsed(intent="update_day", update_day_number=2)]
     llm.structured["DayChoice"] = [{"items": choice} for choice in choices]
     llm.chat.append(AIMessage("ANSWER"))
-    return before, run(llm, "ikinci günü dəyiş", graph)
+    return before, {**run(llm, "ikinci günü dəyiş", graph), "_seen": llm.seen}
 
 
 SAME_DAY = items((12, "afternoon"), (8, "evening"))  # day 2 of GOOD_PLAN
@@ -745,3 +746,61 @@ def test_answer_data_says_what_the_budget_excludes(language: str, note: str) -> 
     assert describe_state(state)["budget_note"] == note
     prompt = str(llm.seen[-1][-1].content)
     assert note in prompt and "repeat budget_note" in prompt
+
+
+@pytest.mark.parametrize(("budget", "within"), [(5000, True), (2000, False)])
+def test_approval_shows_the_cost_of_the_new_day_before_anything_changes(
+    budget: int, within: bool
+) -> None:
+    # Cheap start (hotel 1 = 650), then day 2 gets the most expensive restaurant.
+    cheap = two_days(
+        items((11, "morning"), (10, "evening")), items((13, "morning"), (9, "evening"))
+    )
+    llm = planning_llm(budget=5000, plans=[cheap])
+    graph = build_graph(llm, InMemorySaver(), today=lambda: TODAY)
+    before = run(llm, "2 günlük Bakı səfəri", graph)
+    old_total = Decimal(before["cost"]["total"])
+    change = parsed(**NO_TRIP | {"budget": budget}, intent="update_day", update_day_number=2)
+    if not within:  # a budget between the old and the new total
+        change["budget"] = float(old_total + 1)
+    llm.structured["ParsedRequest"] = [change]
+    llm.structured["DayChoice"] = [{"items": items((12, "morning"), (7, "evening"))}]
+    llm.chat.append(AIMessage("DONE"))
+
+    paused = run(llm, "ikinci günü dəyiş", graph)
+
+    payload = paused["__interrupt__"][0].value
+    assert payload["within_budget"] is within and payload["currency"] == "AZN"
+    assert Decimal(payload["new_total"]) - old_total == Decimal(payload["difference"]) > 0
+    assert (paused["plan"], paused["cost"]) == (before["plan"], before["cost"])  # nothing applied
+
+    after = graph.invoke(Command(resume=True), graph_config("t1"))
+    assert after["cost"]["total"] == payload["new_total"]  # what was shown is what is applied
+
+
+def test_bad_weather_day_change_only_offers_indoor_or_mixed_attractions(snow: None) -> None:
+    _, state = change_day_2(items((14, "morning"), (5, "evening")))
+
+    request = next(
+        str(m.content)
+        for call in reversed(state["_seen"])
+        for m in call
+        if "Choose 2-4 items" in str(m.content)
+    )
+    candidates = json.loads(request.split("candidates only: ")[1])
+    attractions = [c for c in candidates if c["category"] == "attraction"]
+    assert attractions and {c["indoor_outdoor"] for c in attractions} <= {"indoor", "mixed"}
+
+
+@pytest.mark.parametrize("number", [-1, 0, 9])
+def test_impossible_day_number_is_explained_and_changes_nothing(number: int) -> None:
+    llm = planning_llm()
+    graph = build_graph(llm, InMemorySaver(), today=lambda: TODAY)
+    before = run(llm, "2 günlük Bakı səfəri", graph)
+    llm.structured["ParsedRequest"] = [parsed(intent="update_day", update_day_number=number)]
+    llm.chat.append(AIMessage("NO SUCH DAY"))
+
+    state = run(llm, "günü dəyiş", graph)
+
+    assert state["errors"] == [f"Day {number} does not exist; the plan has days 1 to 2."]
+    assert "__interrupt__" not in state and state["plan"] == before["plan"]

@@ -55,6 +55,11 @@ TEXTS: dict[str, dict[str, Any]] = {
         "working": "Agent işləyir…",
         "done": "Hazırdır",
         "new_day_plan": "**{day} üçün yeni plan:**",
+        "impact_total": "Təsdiq etsəniz, səfərin yeni cəmi: {total} {currency}.",
+        "impact_difference": "Fərq: {value} {currency}.",
+        "impact_over": "⚠️ Bu dəyişiklik büdcəni aşır.",
+        "impact_within": "Büdcəyə sığır.",
+        "impact_unknown": "Yeni xərc hesablana bilmədi.",
         "approve": "Təsdiq et",
         "reject": "İmtina",
         "steps": "Agentin addımları",
@@ -165,6 +170,11 @@ TEXTS: dict[str, dict[str, Any]] = {
         "working": "The agent is working…",
         "done": "Done",
         "new_day_plan": "**New plan for {day}:**",
+        "impact_total": "New trip total if you approve: {total} {currency}.",
+        "impact_difference": "Difference: {value} {currency}.",
+        "impact_over": "⚠️ This change is over the budget.",
+        "impact_within": "It fits the budget.",
+        "impact_unknown": "The new cost could not be calculated.",
         "approve": "Approve",
         "reject": "Reject",
         "steps": "Agent steps",
@@ -387,6 +397,25 @@ def show_steps(steps: list[str], lang: str) -> None:
             st.markdown("\n".join(f"{i}. {step_text(k, lang)}" for i, k in enumerate(steps, 1)))
 
 
+def show_cost_impact(pending: dict[str, Any], lang: str) -> None:
+    """New total, difference and budget result of a proposed day, before the user decides."""
+    t = TEXTS[lang]
+    if pending.get("new_total") is None:
+        st.caption(t["impact_unknown"])
+        return
+    currency = pending.get("currency") or ""
+    difference = pending.get("difference")
+    text = t["impact_total"].format(total=pending["new_total"], currency=currency)
+    if difference is not None:
+        sign = "" if difference.startswith("-") else "+"
+        text += " " + t["impact_difference"].format(value=f"{sign}{difference}", currency=currency)
+    within = pending.get("within_budget")
+    if within is False:
+        st.error(f"{text} {t['impact_over']}")
+    else:
+        st.info(f"{text} {t['impact_within']}" if within else text)
+
+
 def show_plan(data: dict[str, Any], lang: str, request_lang: str) -> None:
     """Hotel, one tab per day with the weather, then costs and the budget check.
 
@@ -568,6 +597,7 @@ for index, message in enumerate(messages):
                     f"- {translate_prefix(line, T['slots'])}" for line in pending.get("new_day", [])
                 )
             )
+            show_cost_impact(pending, lang)
             approve_col, reject_col, _ = st.columns([1, 1, 4])
             if approve_col.button(T["approve"], type="primary"):
                 send(api.approve_update(thread, True, model_key), T["you_approved"], lang)
