@@ -144,7 +144,7 @@ line and `ToolError` results. The Streamlit app and the agent do not use it.
 
 ## Online demo
 
-Link: <https://ai-travel-planner-ltysn58gnev2xrjsbxndu7.streamlit.app/> (password required). This is an
+Link: <https://ai-travel-planner-ltysn58gnev2xrjsbxndu7.streamlit.app/> (open, no password at the moment). This is an
 **online demo, not production**: no user accounts, sample prices, and conversations are lost when the container restarts.
 
 **Deploy on Streamlit Community Cloud** ([docs](https://docs.streamlit.io/deploy/streamlit-community-cloud)):
@@ -158,7 +158,7 @@ Link: <https://ai-travel-planner-ltysn58gnev2xrjsbxndu7.streamlit.app/> (passwor
 ```toml
 OPENROUTER_API_KEY = "..."      # key of the provider used by MODEL_SECOND
 MODEL_SECOND = "..."            # <provider>:<model name>, same value as in your .env
-DEMO_PASSWORD = "..."           # required for a public link
+DEMO_PASSWORD = "..."           # recommended for a public link; empty = no gate
 MAX_REQUESTS_PER_SESSION = "10"
 ALLOWED_MODELS = ""             # e.g. "MODEL_CLAUDE"; then also set MODEL_CLAUDE and ANTHROPIC_API_KEY
 ```
