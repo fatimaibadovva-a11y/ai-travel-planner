@@ -62,7 +62,7 @@ from travel_planner.agent.schedule import (
     weather_issues,
 )
 from travel_planner.agent.state import AgentState, TripInfo
-from travel_planner.db.repositories import CityRepository, PlaceRepository
+from travel_planner.db.repositories import CityRepository, CountryRepository, PlaceRepository
 from travel_planner.domain import City, DayPlan, Place, PlanItem, TimeSlot, TripPlan
 from travel_planner.tools._base import current_language, known_cities, open_db
 from travel_planner.tools.cost import CostEstimate, estimate_cost, validate_budget
@@ -137,6 +137,12 @@ PAST_DATE_TEXT = {
     "az": "Başlama tarixi ({date}) artıq keçib. Zəhmət olmasa, bu gün və ya daha sonrakı bir tarix "
     "yazın.",
     "en": "The start date ({date}) is in the past. Please give a date that is today or later.",
+}
+CURRENCY_TEXT = {
+    "az": "Qiymətlər {local} ilədir və valyuta çevirməsi dəstəklənmir, ona görə büdcəni {given} "
+    "ilə yoxlaya bilmirəm. Zəhmət olmasa, büdcəni {local} ilə yazın.",
+    "en": "Prices are in {local} and currency conversion is not supported, so I cannot check a "
+    "budget in {given}. Please give your budget in {local}.",
 }
 FIELD_LABELS = {
     "az": {
@@ -278,6 +284,14 @@ def find_city(conn: sqlite3.Connection, text: str) -> City | None:
     name = re.sub(r"(,.*|\s+(şəhəri|city))$", "", text.strip(), flags=re.IGNORECASE)
     spellings = [text, name, *(name.removesuffix(s) for s in CITY_SUFFIXES if name.endswith(s))]
     return next((found[0] for s in spellings if (found := repo.find_by_name(s))), None)
+
+
+def local_currency(city_name: str) -> str | None:
+    """Currency of the prices in a city: the default currency of its country."""
+    with open_db() as conn:
+        city = find_city(conn, city_name)
+        country = CountryRepository(conn).get(city.country_code) if city else None
+    return country.default_currency if country else None
 
 
 def no_city_answer(conn: sqlite3.Connection, text: str, city: City | None, language: str) -> str:
@@ -464,6 +478,7 @@ def build_graph(  # noqa: C901 - one closure per node keeps the wiring readable 
             "final_answer": None,
             "unavailable_city_answer": None,
             "input_problem": None,
+            "problem_fields": [],
             "plan_attempts": 0,
             "update_day_number": parsed.update_day_number,
             "update_instructions": parsed.update_instructions,
@@ -498,9 +513,21 @@ def build_graph(  # noqa: C901 - one closure per node keeps the wiring readable 
                 elif not CityRepository(conn).find_by_name(newer.city):  # e.g. "Gəncəyə"
                     newer = newer.model_copy(update={"city": city.display_name(parsed.language)})
         trip = known.merged_with(newer)
-        if parsed.intent == "plan" and trip.start_date and trip.start_date < today():
-            update["input_problem"] = PAST_DATE_TEXT[parsed.language].format(date=trip.start_date)
-            trip = trip.model_copy(update={"start_date": None})  # asked for again
+        if parsed.intent == "plan":
+            problems: list[str] = []
+            if trip.start_date and trip.start_date < today():
+                problems.append(PAST_DATE_TEXT[parsed.language].format(date=trip.start_date))
+                update["problem_fields"].append("start_date")
+                trip = trip.model_copy(update={"start_date": None})  # asked for again
+            local = local_currency(trip.city) if trip.city else None
+            if local and trip.currency and trip.currency != local:
+                problems.append(
+                    CURRENCY_TEXT[parsed.language].format(local=local, given=trip.currency)
+                )
+                update["problem_fields"].append("budget")
+                # With the currency set, a bare number is enough as the next answer.
+                trip = trip.model_copy(update={"budget": None, "currency": local})
+            update["input_problem"] = " ".join(problems) or None
         update["trip"] = trip.model_dump(mode="json")
         if update["unavailable_city_answer"]:
             return {**update, "missing_fields": []}
@@ -531,10 +558,9 @@ def build_graph(  # noqa: C901 - one closure per node keeps the wiring readable 
     def ask_user(state: AgentState) -> dict[str, Any]:
         language = state.get("language", "en")
         labels = FIELD_LABELS[language]
-        missing = list(state.get("missing_fields", []))
+        asked = state.get("problem_fields", [])  # input_problem already asks for these
+        missing = [name for name in state.get("missing_fields", []) if name not in asked]
         problem = state.get("input_problem")
-        if problem:
-            missing.remove("start_date")  # the problem text already asks for it
         parts = [problem] if problem else []
         if missing:
             fields = ", ".join(labels[name] for name in missing)

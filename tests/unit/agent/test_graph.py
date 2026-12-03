@@ -696,3 +696,34 @@ def test_today_is_judged_by_the_injected_clock() -> None:
     graph = build_graph(llm, InMemorySaver(), today=lambda: long_ago)
 
     assert run(llm, "bu gündən", graph)["plan"]["start_date"] == long_ago.isoformat()
+
+
+@pytest.mark.parametrize(
+    ("language", "text"),
+    [("az", "büdcəni AZN ilə yazın"), ("en", "Please give your budget in AZN")],
+)
+def test_budget_in_another_currency_is_asked_for_before_planning(
+    env: Path, monkeypatch: pytest.MonkeyPatch, language: str, text: str
+) -> None:
+    request = parsed(language=language, city="Baku", budget=500, currency="USD")
+    llm = ScriptedLLM(structured={"ParsedRequest": [request]})  # no planner reply is scripted
+    graph = build_graph(llm, InMemorySaver(), today=lambda: TODAY)
+    monkeypatch.setattr(api, "get_graph", lambda *args: graph)
+
+    result = api.final_result(api.plan_trip("2 days in Baku, 2 people, 500 USD", "t1"))
+
+    assert result["status"] == "needs_input"
+    assert text in result["answer"] and "USD" in result["answer"]
+    assert len(llm.seen) == 1 and not (env.parent / "logs" / "agent.jsonl").exists()
+
+
+def test_bare_number_after_the_currency_question_is_planned_in_azn() -> None:
+    llm = planning_llm()
+    answer = parsed(**{**NO_TRIP, "budget": 5000})
+    llm.structured["ParsedRequest"] = [parsed(budget=500, currency="USD"), answer]
+    graph = build_graph(llm, InMemorySaver(), today=lambda: TODAY)
+
+    assert run(llm, "500 USD", graph)["missing_fields"] == ["budget"]
+    state = run(llm, "5000", graph)
+
+    assert state["trip"]["currency"] == "AZN" and state["budget_check"]["within_budget"] is True

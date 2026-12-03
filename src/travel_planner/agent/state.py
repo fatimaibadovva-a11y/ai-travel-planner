@@ -39,7 +39,8 @@ class AgentState(TypedDict, total=False):
     intent: Literal["plan", "update_day", "question", "other"]
     trip: dict[str, Any]  # TripInfo (JSON mode)
     missing_fields: list[str]
-    input_problem: str | None  # why a given value cannot be used (e.g. a past start date)
+    input_problem: str | None  # why given values cannot be used (past date, other currency)
+    problem_fields: list[str]  # missing fields that input_problem already asks for
     unavailable_city_answer: str | None  # unknown city or no places: ready answer, no planning
     weather: dict[str, Any] | None  # last get_weather result
     plan: dict[str, Any] | None  # TripPlan (JSON mode)
