@@ -251,6 +251,39 @@ def test_plan_is_rendered_only_for_plan_turns(intent: str | None, status: str, s
     assert app.chat_input[0].placeholder.startswith("Sual verin")  # the thread still has a plan
 
 
+OVER = {
+    "status": "over",
+    "budget": "100.00",
+    "excess": "115.00",
+    "currency": "AZN",
+    "message": "Büdcəyə uyğun plan tapılmadı: 115.00 AZN artıq.",
+}
+
+
+@pytest.mark.parametrize(
+    ("status", "verdict", "box", "text"),
+    [
+        ("over_budget", OVER, "error", "**115.00 AZN** artıq"),
+        ("done", {"status": "within", "remaining": "585.00", "currency": "AZN"}, "success", "585"),
+        ("budget_unchecked", {"status": "unchecked", "message": "YOX"}, "warning", "YOX"),
+    ],
+)
+def test_budget_verdict_box_and_label(
+    status: str, verdict: dict[str, str], box: str, text: str
+) -> None:
+    app = AppTest.from_file(str(APP), default_timeout=60)
+    app.session_state["messages"] = [*MESSAGES[:-1], {**MESSAGES[-1], "status": status}]
+    app.session_state["result"] = {**RESULT, "status": status, "budget_verdict": verdict}
+    app.run()
+
+    assert not app.exception
+    assert text in getattr(app, box)[0].value and app.tabs  # the plan is still shown
+    labels = [s.value for s in app.subheader]
+    assert ("Büdcəni aşan ən ucuz variant" in labels) is (status == "over_budget")
+    cost_table = app.dataframe[-1].value
+    assert ("Büdcə / Artıq xərc" in set(cost_table["kateqoriya"])) is (status == "over_budget")
+
+
 # --- online demo ---------------------------------------------------------------------------------
 
 

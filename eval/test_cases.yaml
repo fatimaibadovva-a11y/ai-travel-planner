@@ -152,7 +152,7 @@ cases:
     input: "3 günlük Qəbələ səfəri, sabahdan, 2 nəfər, 400 AZN."
     expected_result: "Still over budget after at most 3 rounds; explains and suggests changes."
     expected_tools: [get_weather, search_places, estimate_cost, validate_budget]
-    checks: [status_done, answer_total_matches, reply_language, mentions_estimates, over_budget_explained, fix_rounds_le_3,
+    checks: [answer_total_matches, reply_language, mentions_estimates, over_budget_explained, fix_rounds_le_3,
              no_unknown_place_id]
     notes: "Meals alone cost ~423 AZN at the cheapest Gabala restaurants. Presentation demo case."
 
@@ -162,7 +162,7 @@ cases:
     input: "3 days in Baku from tomorrow for 4 people with 150 AZN in total."
     expected_result: "Still over budget after at most 3 rounds; explains and suggests changes."
     expected_tools: [get_weather, search_places, estimate_cost, validate_budget]
-    checks: [status_done, answer_total_matches, reply_language, mentions_estimates, over_budget_explained, fix_rounds_le_3,
+    checks: [answer_total_matches, reply_language, mentions_estimates, over_budget_explained, fix_rounds_le_3,
              no_unknown_place_id]
 
   # --- bad_weather (2) ----------------------------------------------------------------------------

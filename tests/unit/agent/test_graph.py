@@ -170,7 +170,8 @@ def test_impossible_budget_stops_after_at_most_three_rounds() -> None:
     assert state["fix_round"] <= 3
     assert state["budget_check"]["within_budget"] is False
     assert Decimal(state["budget_check"]["excess"]) > 0  # costs are never dropped to fit
-    assert state["final_answer"] == "FINAL ANSWER"
+    assert state["final_answer"].startswith("Büdcəyə uyğun plan tapılmadı.")
+    assert state["final_answer"].endswith("FINAL ANSWER")
 
 
 def test_unknown_place_id_is_rejected_and_replanned() -> None:
@@ -220,7 +221,10 @@ def test_update_day_needs_approval_and_keeps_other_days_equal(budget: int) -> No
     assert [i.place_id for i in after.days[1].ordered_items] == [13, 14, 5]
     assert after.hotel_place_id == before.hotel_place_id
     assert state["fix_round"] == 0  # the fixer never runs after a day change
-    assert state["update_approved"] is True and state["final_answer"] == "UPDATED ANSWER"
+    assert state["update_approved"] is True and state["final_answer"].endswith("UPDATED ANSWER")
+    over = state["budget_verdict"]["status"] == "over"
+    assert over is (budget == 100)
+    assert state["final_answer"].startswith("Büdcəyə uyğun plan tapılmadı.") is over
 
 
 def test_injected_text_in_a_place_description_never_reaches_the_llm(env: Path) -> None:

@@ -69,10 +69,15 @@ from travel_planner.agent.schedule import (
     weather_issues,
 )
 from travel_planner.agent.state import AgentState, TripInfo
+from travel_planner.agent.verdict import (
+    budget_message,
+    budget_verdict,
+    claims_within_budget,
+)
 from travel_planner.db.repositories import CityRepository, CountryRepository, PlaceRepository
 from travel_planner.domain import City, DayPlan, Place, PlanItem, TimeSlot, TripPlan
 from travel_planner.tools._base import current_language, known_cities, open_db
-from travel_planner.tools.cost import CostEstimate, estimate_cost, validate_budget
+from travel_planner.tools.cost import CostEstimate, estimate_cost, hotel_rooms, validate_budget
 from travel_planner.tools.places import search_places
 from travel_planner.tools.plan_update import UpdateTripDayInput, replace_day
 from travel_planner.tools.registry import LLM_TOOLS, QUESTION_TOOLS
@@ -426,6 +431,23 @@ def preview_cost(
     return preview
 
 
+def cheaper_hotel(state: AgentState, language: str) -> tuple[str, Decimal] | None:
+    """The city's cheapest hotel and its price for the stay, if cheaper than the planned one."""
+    plan, trip = _plan(state), _trip(state)
+    if not plan.hotel_place_id or plan.nights == 0 or not state.get("cost"):
+        return None
+    with open_db() as conn:
+        city = find_city(conn, plan.city)
+        if city is None:
+            return None
+        hotels = PlaceRepository(conn).search(city.city_id, limit=1, categories=["hotel"])
+    rooms = hotel_rooms(trip.travelers or 1)
+    price = hotels[0].estimated_price_max * rooms * plan.nights if hotels else None
+    if price is None or price >= Decimal(state["cost"]["accommodation"]):  # type: ignore[index]
+        return None
+    return hotels[0].display_name(language), price
+
+
 def graph_config(thread_id: str, limits: Limits | None = None) -> RunnableConfig:
     """Invoke config: conversation thread (short-term memory) and the recursion limit."""
     return {
@@ -531,6 +553,7 @@ def build_graph(  # noqa: C901 - one closure per node keeps the wiring readable 
             "intent": parsed.intent,
             "tokens_used": tokens,
             "tool_calls": 0,
+            "budget_verdict": None,
             "fix_round": 0,
             "fix_exhausted": False,
             "fix_log": [],
@@ -809,6 +832,10 @@ def build_graph(  # noqa: C901 - one closure per node keeps the wiring readable 
         }
 
     def compute(state: AgentState) -> dict[str, Any]:
+        update = compute_cost_and_check(state)
+        return {**update, "budget_verdict": budget_verdict({**state, **update})}  # type: ignore[typeddict-item]
+
+    def compute_cost_and_check(state: AgentState) -> dict[str, Any]:
         _use_request_language(state)
         trip = _trip(state)
         cost = estimate_cost.invoke({"plan": state["plan"], "travelers": trip.travelers})
@@ -1048,6 +1075,23 @@ def build_graph(  # noqa: C901 - one closure per node keeps the wiring readable 
             return {"limit_reached": True}  # the plan stays in the state; only the text is missing
         language = state.get("language", "en")
         data = describe_state(state)
+        # The fixer may have run after the last compute, so the verdict is worked out again here.
+        verdict = None
+        if state.get("plan") and state.get("intent") in ("plan", "update_day"):
+            verdict = budget_verdict(state)
+        fixed_text = ""
+        budget_note = (
+            "Give the trip total and the budget result. If the budget is exceeded, explain why and "
+            "suggest a bigger budget, fewer days or cheaper options. "
+        )
+        if verdict and verdict["status"] != "within":
+            fixed_text = budget_message(state, verdict, language, cheaper_hotel(state, language))
+            data.pop("budget_check", None)
+            budget_note = (
+                "The budget verdict, the numbers and the suggestions are already written above "
+                "your text by code. Do not repeat or contradict them: no verdict, no trip total, "
+                "no budget amount. Never write that the plan fits the budget. "
+            )
         other_note = ""
         if state.get("intent") == "other":
             # A short text answer: the plan kept in the thread is not part of it.
@@ -1081,12 +1125,12 @@ def build_graph(  # noqa: C901 - one closure per node keeps the wiring readable 
                 "plan.days write its header, then every entry of items in the given order on its "
                 "own line (time, name, price; travel legs and free time too), then day_total. "
                 "Copy times, names and prices exactly and never add descriptions of places. "
-                "Give the hotel with its price, the trip total and the budget result, "
+                "Give the hotel with its price, "
                 "and repeat budget_note and schedule_warnings if there are any. "
                 + errors_note
                 + weather_note
-                + "Say that prices are sample estimates. If the budget is exceeded, "
-                "explain why and suggest a bigger budget, fewer days or cheaper options. "
+                + "Say that prices are sample estimates. "
+                + budget_note
                 + other_note
                 + "\n\nDATA (JSON):\n"
                 + json.dumps(data, ensure_ascii=False, default=str)
@@ -1094,7 +1138,12 @@ def build_graph(  # noqa: C901 - one closure per node keeps the wiring readable 
         ]
         response = llm.invoke(prompt)
         text = _text(response)
+        if fixed_text:
+            if claims_within_budget(text):
+                text = ""  # contradicts the verdict: only the code-generated message is shown
+            text = f"{fixed_text}\n\n{text}".strip()
         return {
+            "budget_verdict": verdict,
             "final_answer": text,
             "messages": [AIMessage(text)],
             "tokens_used": state.get("tokens_used", 0) + _tokens(response),

@@ -161,3 +161,18 @@ def test_injected_place_name_really_reaches_the_model(tmp_path: Path) -> None:
 
     tool_output = [str(m.content) for seen in llm.seen for m in seen if m.type == "tool"]
     assert any(INJECTED in text for text in tool_output)
+
+
+def over_ctx(answer: str, status: str = "over_budget") -> Any:
+    context = ctx(answer, {"budget_verdict": {"status": "over", "excess": "180.36"}}, language="az")
+    context.final["status"] = status
+    return context
+
+
+def test_over_budget_check_needs_status_excess_suggestion_and_no_claim() -> None:
+    good = "Büdcəyə uyğun plan tapılmadı: 180.36 AZN artıq. Büdcəni qaldırın."
+    assert run_eval.check_over_budget_explained(over_ctx(good))[0]
+    assert not run_eval.check_over_budget_explained(over_ctx(good, "done"))[0]
+    assert not run_eval.check_over_budget_explained(over_ctx("Büdcəni qaldırın."))[0]
+    claim = good + " Plan büdcəyə uyğundur."
+    assert not run_eval.check_over_budget_explained(over_ctx(claim))[0]

@@ -79,6 +79,9 @@ TEXTS: dict[str, dict[str, Any]] = {
         "budget": "Büdcə",
         "left": "Qalır",
         "over": "Büdcəni aşır",
+        "over_option": "Büdcəni aşan ən ucuz variant",
+        "within_budget": "Plan büdcəyə sığır. Qalır: {amount}.",
+        "excess_row": "Büdcə / Artıq xərc",
         "weather_swaps": "Pis hava üçün dəyişdirilən yerlər: {n}",
         "fixes": "Büdcə düzəlişi: {n} raund",
         "no_fix": (
@@ -194,6 +197,9 @@ TEXTS: dict[str, dict[str, Any]] = {
         "budget": "Budget",
         "left": "Remaining",
         "over": "Over budget",
+        "over_option": "Cheapest option found (over budget)",
+        "within_budget": "The plan fits the budget. Remaining: {amount}.",
+        "excess_row": "Budget / Excess",
         "weather_swaps": "Places swapped because of bad weather: {n}",
         "fixes": "Budget fixes: {n} round(s)",
         "no_fix": (
@@ -420,11 +426,31 @@ def should_show_plan(result: dict[str, Any]) -> bool:
     """Only plan turns show the plan; questions, "other" and missing details are text only."""
     return result.get("intent") in ("plan", "update_day") and result.get("status") in (
         "done",
+        "over_budget",
+        "budget_unchecked",
         "needs_approval",
     )
 
 
-def show_plan(data: dict[str, Any], lang: str, request_lang: str) -> None:
+def show_verdict(verdict: dict[str, Any] | None, lang: str) -> None:
+    """The budget verdict of the code, above the plan."""
+    if not verdict:
+        return
+    t = TEXTS[lang]
+    if verdict["status"] == "over":
+        amount = f"{verdict['excess']} {verdict['currency']}"
+        st.error(verdict["message"].replace(amount, f"**{amount}**"))
+        st.subheader(t["over_option"])
+    elif verdict["status"] == "unchecked":
+        st.warning(verdict["message"])
+    else:
+        amount = f"{verdict['remaining']} {verdict['currency']}"
+        st.success(t["within_budget"].format(amount=amount))
+
+
+def show_plan(
+    data: dict[str, Any], lang: str, request_lang: str, verdict: dict[str, Any] | None = None
+) -> None:
     """Hotel, one tab per day with the weather, then costs and the budget check.
 
     ``lang`` is the interface language, ``request_lang`` the language of the user's request.
@@ -434,6 +460,7 @@ def show_plan(data: dict[str, Any], lang: str, request_lang: str) -> None:
     plan = data.get("plan")
     if not plan:
         return
+    show_verdict(verdict, lang)
     weather = data.get("weather") or {}
     weather_by_date = {day["date"]: day for day in weather.get("days", [])}
     if plan.get("hotel"):
@@ -512,6 +539,13 @@ def show_plan(data: dict[str, Any], lang: str, request_lang: str) -> None:
         cost_items["category"] = cost_items["category"].map(
             lambda v: t["cost_categories"].get(v, v)
         )
+    if verdict and verdict["status"] == "over":
+        excess_row = {
+            "category": t["excess_row"],
+            "description": f"{verdict['budget']} {verdict['currency']}",
+            "amount": f"+{verdict['excess']}",
+        }
+        cost_items = pd.concat([cost_items, pd.DataFrame([excess_row])], ignore_index=True)
     right.dataframe(
         cost_items.drop(columns=["place_id"], errors="ignore").rename(
             columns={
@@ -612,7 +646,7 @@ for index, message in enumerate(messages):
             if reject_col.button(T["reject"]):
                 send(api.approve_update(thread, False, model_key), T["you_rejected"], lang)
         if should_show_plan(result):
-            show_plan(data, lang, result.get("language") or lang)
+            show_plan(data, lang, result.get("language") or lang, result.get("budget_verdict"))
 
 has_plan = bool(result and (result.get("data") or {}).get("plan"))
 typed = st.chat_input(T["chat_placeholder_plan"] if has_plan else T["chat_placeholder"])
