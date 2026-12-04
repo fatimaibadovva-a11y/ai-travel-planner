@@ -160,7 +160,7 @@ from langgraph.checkpoint.memory import InMemorySaver  # noqa: E402
 
 from travel_planner import api  # noqa: E402
 from travel_planner.agent.graph import build_graph, graph_config  # noqa: E402
-from travel_planner.agent.llm import get_llm, model_spec  # noqa: E402
+from travel_planner.agent.llm import cache_tokens, get_llm, model_spec  # noqa: E402
 from travel_planner.agent.prompts import PROMPT_VERSION  # noqa: E402
 from travel_planner.agent.schedule import item_roles  # noqa: E402
 from travel_planner.agent.verdict import claims_within_budget  # noqa: E402
@@ -318,13 +318,16 @@ def run_case(
     tool_calls = _tool_calls(log_dir, run_ids)
     input_tokens = sum(int(u.get("input_tokens", 0)) for u in usage.values())
     output_tokens = sum(int(u.get("output_tokens", 0)) for u in usage.values())
+    cached = [cache_tokens(u) for u in usage.values()]
     record |= {
         "inputs": sent,
         "tool_calls": tool_calls,
         "steps": len(steps),
         "nodes": steps,
         "duration_s": round(time.monotonic() - started, 1),
-        "input_tokens": input_tokens,
+        "input_tokens": input_tokens,  # all input, cached tokens included
+        "cache_read_tokens": sum(read for read, _ in cached),
+        "cache_write_tokens": sum(written for _, written in cached),
         "output_tokens": output_tokens,
         "cost_usd": _cost(usage, prices),
         "status": results[-1].get("status") if results else None,
@@ -387,7 +390,13 @@ def _cost(usage: dict[str, Any], prices: dict[str, dict[str, float]]) -> float |
         )
         if price is None:
             return None  # unknown price: report null instead of a guess
-        total += int(u.get("input_tokens", 0)) / 1e6 * price["input_per_mtok"]
+        read, written = cache_tokens(u)
+        full = price["input_per_mtok"]
+        uncached = max(int(u.get("input_tokens", 0)) - read - written, 0)
+        total += uncached / 1e6 * full
+        # A model without a listed cache price pays the full input price for those tokens.
+        total += read / 1e6 * price.get("cache_read_per_mtok", full)
+        total += written / 1e6 * price.get("cache_write_per_mtok", full)
         total += int(u.get("output_tokens", 0)) / 1e6 * price["output_per_mtok"]
     return round(total, 4)
 

@@ -1,9 +1,14 @@
 # USD per million tokens, keyed by the model name used in .env (the part after "<provider>:").
 # Used only to estimate cost_usd in eval results. A model missing here gets cost_usd = null.
-# Source for Claude prices: Anthropic pricing (as of 2026-11). Add the models you compare.
-claude-sonnet-5-5: {input_per_mtok: 2.00, output_per_mtok: 10.00}
-claude-opus-5-5: {input_per_mtok: 4.00, output_per_mtok: 20.00}
-claude-haiku-5-5: {input_per_mtok: 0.10, output_per_mtok: 0.50}
-# OpenRouter list prices, from https://openrouter.ai/api/v1/models (fetched 2026-12-01).
-openai/gpt-6-luna: {input_per_mtok: 0.10, output_per_mtok: 0.50}
-qwen/qwen3-235b-a22b-2507: {input_per_mtok: 0.14, output_per_mtok: 0.80}
+# cache_read / cache_write: input tokens read from or written to the prompt cache. A model without
+# these keys pays the input price for them. input_tokens in the results includes both.
+# Source for Claude prices: https://platform.claude.com/docs/en/about-claude/pricing (read
+# 2026-12-04; cache writes with the 5-minute TTL). Cache reads of Sonnet 5.5 and Opus 5.5 cost 0.05x
+# input, not the usual 0.1x. Haiku 5.5 prices are for prompts up to 100,000 tokens.
+claude-sonnet-5-5: {input_per_mtok: 2.00, output_per_mtok: 10.00, cache_read_per_mtok: 0.10, cache_write_per_mtok: 2.50}
+claude-opus-5-5: {input_per_mtok: 4.00, output_per_mtok: 20.00, cache_read_per_mtok: 0.20, cache_write_per_mtok: 5.00}
+claude-haiku-5-5: {input_per_mtok: 0.10, output_per_mtok: 0.50, cache_read_per_mtok: 0.01, cache_write_per_mtok: 0.125}
+# OpenRouter list prices, from https://openrouter.ai/api/v1/models (input and output fetched
+# 2026-12-01, cache prices 2026-12-04; no cache write price is listed for Qwen).
+openai/gpt-6-luna: {input_per_mtok: 0.10, output_per_mtok: 0.50, cache_read_per_mtok: 0.01, cache_write_per_mtok: 0.125}
+qwen/qwen3-235b-a22b-2507: {input_per_mtok: 0.14, output_per_mtok: 0.80, cache_read_per_mtok: 0.05}

@@ -83,7 +83,8 @@ def test_run_case_writes_a_full_record(tmp_path: Path) -> None:
     assert record["steps"] > 5 and record["duration_s"] >= 0
     assert record["cost_usd"] is None  # scripted model has no price
     assert set(record) >= {"test_id", "language", "tool_calls", "input_tokens", "output_tokens",
-                           "cost_usd", "passed", "failure_reason"}  # fmt: skip
+                           "cache_read_tokens", "cache_write_tokens", "cost_usd", "passed",
+                           "failure_reason"}  # fmt: skip
 
 
 @pytest.mark.parametrize(

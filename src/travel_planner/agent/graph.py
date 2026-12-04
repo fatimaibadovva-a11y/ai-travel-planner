@@ -53,7 +53,11 @@ from pydantic import (
 
 from travel_planner.agent.fixing import MAX_SWAPS_PER_ROUND, apply_swap, ranked_swaps
 from travel_planner.agent.limits import Limits, load_limits
-from travel_planner.agent.llm import structured_output_kwargs
+from travel_planner.agent.llm import (
+    bind_loop_tools,
+    structured_output_kwargs,
+    with_cached_system,
+)
 from travel_planner.agent.prompts import (
     PROMPT_VERSION,
     QUESTION_PROMPT,
@@ -377,6 +381,8 @@ LIMIT_TEXT = {
 
 
 def _tokens(message: BaseMessage | None) -> int:
+    """Tokens of one call for the per-task limit. ``total_tokens`` already holds every input token,
+    cached ones included (reads and writes are a breakdown of ``input_tokens``)."""
     usage = getattr(message, "usage_metadata", None) or {}
     return int(usage.get("total_tokens", 0))
 
@@ -901,16 +907,23 @@ def build_graph(  # noqa: C901 - one closure per node keeps the wiring readable 
     limits = limits or load_limits()
     system_prompt = get_system_prompt(prompt_version)
     parse_prompt = get_parse_prompt(prompt_version)
-    llm_with_tools = llm.bind_tools(LLM_TOOLS)
+    llm_with_tools = bind_loop_tools(llm, LLM_TOOLS)
     tool_node = ToolNode(LLM_TOOLS)
-    llm_with_question_tools = llm.bind_tools(QUESTION_TOOLS)
+    llm_with_question_tools = bind_loop_tools(llm, QUESTION_TOOLS)
     question_tool_node = ToolNode(QUESTION_TOOLS)
     max_question_calls = min(MAX_QUESTION_TOOL_CALLS, limits.max_tool_calls)
+
+    def cached(messages: list[BaseMessage]) -> list[BaseMessage]:
+        """Marks the constant system prompt for caching. Other system texts (the parse prompt holds
+        the known trip details) change too often to be worth writing to the cache."""
+        if messages and messages[0].content == system_prompt:
+            return with_cached_system(llm, messages)
+        return messages
 
     def structured(schema: type[BaseModel], messages: list[BaseMessage]) -> tuple[Any, int]:
         result = llm.with_structured_output(
             schema, include_raw=True, **structured_output_kwargs(llm)
-        ).invoke(messages)
+        ).invoke(cached(messages))
         if result.get("parsed") is None:
             raise ValueError(f"the model did not return a valid {schema.__name__}")
         return result["parsed"], _tokens(result.get("raw"))
@@ -1125,7 +1138,7 @@ def build_graph(  # noqa: C901 - one closure per node keeps the wiring readable 
     def planner(state: AgentState) -> dict[str, Any]:
         if over_limits(state):
             return {"limit_reached": True}
-        response = llm_with_tools.invoke(state["messages"])
+        response = llm_with_tools.invoke(cached(state["messages"]))
         return {
             "messages": [response],
             "tokens_used": state.get("tokens_used", 0) + _tokens(response),
@@ -1150,7 +1163,7 @@ def build_graph(  # noqa: C901 - one closure per node keeps the wiring readable 
     def answer_question(state: AgentState) -> dict[str, Any]:
         if out_of_tokens(state.get("tokens_used", 0)):
             return {"limit_reached": True}
-        response = llm_with_question_tools.invoke(state["messages"])
+        response = llm_with_question_tools.invoke(with_cached_system(llm, state["messages"]))
         update: dict[str, Any] = {
             "messages": [response],
             "tokens_used": state.get("tokens_used", 0) + _tokens(response),
@@ -1937,7 +1950,7 @@ def build_graph(  # noqa: C901 - one closure per node keeps the wiring readable 
                 + json.dumps(data, ensure_ascii=False, default=str)
             ),
         ]
-        response = llm.invoke(prompt)
+        response = llm.invoke(cached(prompt))  # system marked; the DATA message is sent only once
         text = _text(response)
         if verdict and verdict["status"] != "within" and claims_within_budget(text):
             text = ""  # contradicts the verdict: only the code-generated message is shown
