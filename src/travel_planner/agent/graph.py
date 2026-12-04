@@ -324,6 +324,7 @@ UPDATE_KEYS = (
     "target_slot",
     "target_category",
 )
+WORD = re.compile(r"[^\W\d_]+")
 YES_ANSWER = re.compile(
     r"\s*(?:hə|he|bəli|beli|yes|yeah|ok|okay|olar|əlavə et|add (?:it|one))\s*[.!]?\s*",
     re.IGNORECASE,
@@ -975,12 +976,15 @@ def build_graph(  # noqa: C901 - one closure per node keeps the wiring readable 
                 HumanMessage(state["request_text"]),
             ],
         )
+        if state.get("language") and len(WORD.findall(state["request_text"])) <= 1:
+            # "2", "ok", "təsdiq": no language of their own, the conversation's language stays.
+            parsed = parsed.model_copy(update={"language": state["language"]})
         day_answer = SHORT_DAY_ANSWER.fullmatch(state["request_text"]) if waiting else None
-        if day_answer and parsed.intent != "update_day":
+        if day_answer and (parsed.intent != "update_day" or parsed.update_day_number is None):
             # "2" after "Hansı gün?": the answer to our question, not new trip details.
             parsed = ParsedRequest(
                 intent="update_day",
-                language=state.get("language", parsed.language),
+                language=parsed.language,
                 update_day_number=int(day_answer["day"]),
             )
         changes = {

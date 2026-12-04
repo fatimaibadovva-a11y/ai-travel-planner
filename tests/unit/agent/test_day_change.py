@@ -283,3 +283,12 @@ def test_errors_are_templates_in_the_conversation_language(
     assert answer and "None" not in answer
     assert not any(word in answer for word in ("Could not", "does not", "expected", "place_id"))
     assert result["day_change_error"]["az"] == answer
+
+
+def test_a_bare_day_number_keeps_the_conversation_language() -> None:
+    llm, graph, _ = plan_first()  # an Azerbaijani conversation
+    say(llm, graph, "naharı sil", update_action="remove", target_slot="lunch")
+
+    paused = say(llm, graph, "2", language="en")  # the model guesses English for "2"
+
+    assert paused["language"] == "az" and "__interrupt__" in paused

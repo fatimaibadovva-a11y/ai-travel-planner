@@ -417,6 +417,7 @@ def send(events: Iterator[dict[str, Any]], user_text: str, lang: str) -> None:
             "content": result.get("answer") or "",
             "steps": steps,
             "status": result["status"],
+            "lang": result.get("language") or lang,
         }
     )
     st.session_state.result = result
@@ -663,49 +664,57 @@ for index, message in enumerate(messages):
         if message["role"] == "user":
             st.markdown(message["content"])
             continue
+        # Every part of an answer uses the language of that answer (its request), not the UI's.
+        last_lang = (result or {}).get("language") if is_last else None
+        m_lang = message.get("lang") or last_lang or lang
+        TM = TEXTS[m_lang]
         status = message.get("status")
         day_error = (result or {}).get("day_change_error") if is_last else None
         if status in ("limit", "error"):
             st.error(message["content"])
         elif day_error:
-            st.warning(day_error[lang])  # instead of the text: the reason, in the UI language
+            st.warning(day_error[m_lang])  # instead of the text: the reason
         elif message["content"]:
             st.markdown(message["content"])
         elif status == "needs_approval":
-            st.markdown(T["approval_ready"])
-        show_steps(message.get("steps", []), lang)
+            st.markdown(TM["approval_ready"])
+        show_steps(message.get("steps", []), m_lang)
         if not (is_last and result):
             continue
         data: dict[str, Any] = result.get("data") or {}
         kind = result_kind(result)
         if result["status"] == "needs_approval":
             pending = result.get("pending_approval") or {}
-            day = day_label(pending.get("day_number") or 0, lang)
-            old_title = T["old_day_plan"].format(day=day)
-            new_title = T["new_day_plan"].format(day=day)
+            day = day_label(pending.get("day_number") or 0, m_lang)
+            old_title = TM["old_day_plan"].format(day=day)
+            new_title = TM["new_day_plan"].format(day=day)
             if pending.get("action") == "change_hotel":
-                old_title, new_title = T["old_hotel"], T["new_hotel"]
+                old_title, new_title = TM["old_hotel"], TM["new_hotel"]
             if pending.get("old_day"):
-                st.info(day_change_lines(old_title, pending["old_day"], lang))
-            st.warning(day_change_lines(new_title, pending.get("new_day", []), lang))
-            show_cost_impact(pending, lang)
+                st.info(day_change_lines(old_title, pending["old_day"], m_lang))
+            st.warning(day_change_lines(new_title, pending.get("new_day", []), m_lang))
+            show_cost_impact(pending, m_lang)
             approve_col, reject_col, _ = st.columns([1, 1, 4])
-            if approve_col.button(T["approve"], type="primary"):
-                send(api.approve_update(thread, True, model_key), T["you_approved"], lang)
-            if reject_col.button(T["reject"]):
-                send(api.approve_update(thread, False, model_key), T["you_rejected"], lang)
+            if approve_col.button(TM["approve"], type="primary"):
+                send(api.approve_update(thread, True, model_key), TM["you_approved"], m_lang)
+            if reject_col.button(TM["reject"]):
+                send(api.approve_update(thread, False, model_key), TM["you_rejected"], m_lang)
         if kind == "plan":
-            show_service_notes(result.get("service_notes", []), lang)
-            show_plan(data, lang, result.get("language") or lang, result.get("budget_verdict"))
+            show_service_notes(result.get("service_notes", []), m_lang)
+            show_plan(data, m_lang, m_lang, result.get("budget_verdict"))
         elif kind == "day_updated":  # the answer shows the changed day; the rest on request
-            with st.expander(T["full_plan"]):
-                show_plan(data, lang, result.get("language") or lang, result.get("budget_verdict"))
+            with st.expander(TM["full_plan"]):
+                show_plan(data, m_lang, m_lang, result.get("budget_verdict"))
 
 has_plan = bool(result and (result.get("data") or {}).get("plan"))
-typed = st.chat_input(T["chat_placeholder_plan"] if has_plan else T["chat_placeholder"])
+# Before the first answer the sidebar language is used; after it, the conversation's language.
+answered = [m.get("lang") for m in messages if m["role"] == "assistant" and m.get("lang")]
+conversation_lang = answered[-1] if answered else lang
+TC = TEXTS[conversation_lang]
+typed = st.chat_input(TC["chat_placeholder_plan"] if has_plan else TC["chat_placeholder"])
 user_text = (typed or pending_input or "").strip()
 if user_text and st.session_state.requests_used >= api.max_requests_per_session():
-    st.warning(T["request_limit"].format(n=api.max_requests_per_session()))
+    st.warning(TC["request_limit"].format(n=api.max_requests_per_session()))
 elif user_text:
     st.session_state.requests_used += 1
-    send(api.plan_trip(user_text, thread, model_key), user_text, lang)
+    send(api.plan_trip(user_text, thread, model_key), user_text, conversation_lang)

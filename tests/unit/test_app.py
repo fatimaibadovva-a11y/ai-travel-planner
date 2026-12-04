@@ -2,6 +2,7 @@
 
 import sqlite3
 from pathlib import Path
+from typing import Any
 
 import pytest
 import streamlit as st
@@ -487,3 +488,70 @@ def test_failed_bootstrap_leaves_no_database(demo_env: Path, tmp_path: Path) -> 
         api.prepare_database(tmp_path / "no-seed-files")
 
     assert not demo_env.exists() and list(demo_env.parent.iterdir()) == []
+
+
+AZ_UI_WORDS = ("Təsdiq", "İmtina", "indi belədir", "yeni plan", "Yağış", "Cəm", "Xərclər")
+
+
+def approval_turn(answer_lang: str) -> dict[str, Any]:
+    return {
+        **RESULT,
+        "intent": "update_day",
+        "language": answer_lang,
+        "status": "needs_approval",
+        "result_kind": "approval",
+        "answer": "",
+        "pending_approval": {
+            "day_number": 1,
+            "action": "replace",
+            "old_day": ["morning: Maiden Tower"],
+            "new_day": ["morning: Carpet Museum"],
+            "new_total": "900.00",
+            "difference": "10.00",
+            "within_budget": True,
+            "currency": "AZN",
+        },
+    }
+
+
+def rendered_text(app: AppTest) -> str:
+    boxes = (*app.markdown, *app.info, *app.warning, *app.error, *app.caption)
+    return " ".join(str(b.value) for b in boxes) + " ".join(b.label for b in app.button)
+
+
+def test_an_english_answer_in_an_azerbaijani_ui_is_english_everywhere() -> None:
+    app = AppTest.from_file(str(APP), default_timeout=60)
+    app.session_state["ui_lang"] = "az"
+    app.session_state["messages"] = [
+        {"role": "user", "content": "Change day 1"},
+        {"role": "assistant", "content": "", "steps": [], "status": "needs_approval", "lang": "en"},
+    ]
+    app.session_state["result"] = approval_turn("en")
+    app.run()
+
+    assert not app.exception
+    assert {"Approve", "Reject"} <= {b.label for b in app.button}
+    answer = rendered_text(app).split("Change day 1", 1)[1]  # after the welcome text
+    assert "The new day is ready" in answer and "Day 1 now:" in answer
+    assert not any(word in answer for word in AZ_UI_WORDS)
+    assert app.chat_input[0].placeholder.startswith("Ask a question")  # the conversation is EN
+
+
+def test_the_next_azerbaijani_answer_is_azerbaijani_and_old_answers_keep_theirs() -> None:
+    app = AppTest.from_file(str(APP), default_timeout=60)
+    app.session_state["ui_lang"] = "en"
+    app.session_state["messages"] = [
+        {"role": "user", "content": "Plan 2 days in Baku"},
+        {"role": "assistant", "content": "Plan is ready.", "steps": [], "status": "done",
+         "lang": "en"},
+        {"role": "user", "content": "1-ci günü dəyiş"},
+        {"role": "assistant", "content": "", "steps": [], "status": "needs_approval", "lang": "az"},
+    ]  # fmt: skip
+    app.session_state["result"] = approval_turn("az")
+    app.run()
+
+    assert not app.exception
+    assert {"Təsdiq et", "İmtina"} <= {b.label for b in app.button}
+    shown = rendered_text(app)
+    assert "Yeni gün hazırdır" in shown and "Plan is ready." in shown
+    assert "Approve" not in shown and "The new day is ready" not in shown
