@@ -26,48 +26,45 @@ Goygol, Nakhchivan) are **smoke-tested only**: one request per city with one mod
 
 | Model · prompt | Passed | Success | Tool selection | Parameters | Tool-call errors | Invented place_ids | Avg steps | Avg latency (p90) | Cost / task |
 |---|---|---|---|---|---|---|---|---|---|
-| claude-sonnet-5-5 · v2 | 22/22 | 100% | 100% | 100% | 0 | 0 | 9.3 | 32.4s (60.6s) | $0.0813 |
-| openai/gpt-6-luna · v2 | 22/22 | 100% | 100% | 100% | 0 | 0 | 10.0 | 36.8s (69.1s) | $0.0027 |
-| qwen/qwen3-235b-a22b-2507 · v2 | 18/22 | 82% | 83% | 100% | 0 | 0 | 16.2 | 59.1s (108.5s) | $0.0043 |
+| claude-sonnet-5-5 · v2 | 22/22 | 100% | 100% | 100% | 0 | 0 | 9.9 | 33.6s (61.2s) | $0.0827 |
+| openai/gpt-6-luna · v2 | 22/22 | 100% | 100% | 100% | 0 | 0 | 10.7 | 27.6s (46.8s) | $0.0027 |
+| qwen/qwen3-235b-a22b-2507 · v2 | 21/22 | 95% | 100% | 100% | 0 | 0 | 12.2 | 36.5s (58.2s) | $0.0030 |
 
 ## Azerbaijani cases
 
 | Model · prompt | Passed | Success | Tool selection | Parameters | Tool-call errors | Invented place_ids | Avg steps | Avg latency (p90) | Cost / task |
 |---|---|---|---|---|---|---|---|---|---|
-| claude-sonnet-5-5 · v2 | 11/11 | 100% | 100% | 100% | 0 | 0 | 9.8 | 36.6s (62.2s) | $0.0889 |
-| openai/gpt-6-luna · v2 | 11/11 | 100% | 100% | 100% | 0 | 0 | 10.2 | 38.0s (97.4s) | $0.0028 |
-| qwen/qwen3-235b-a22b-2507 · v2 | 9/11 | 82% | 89% | 100% | 0 | 0 | 16.2 | 64.0s (109.5s) | $0.0043 |
+| claude-sonnet-5-5 · v2 | 11/11 | 100% | 100% | 100% | 0 | 0 | 10.2 | 38.1s (66.6s) | $0.0892 |
+| openai/gpt-6-luna · v2 | 11/11 | 100% | 100% | 100% | 0 | 0 | 11.1 | 30.0s (57.7s) | $0.0028 |
+| qwen/qwen3-235b-a22b-2507 · v2 | 10/11 | 91% | 100% | 100% | 0 | 0 | 12.0 | 38.8s (71.0s) | $0.0031 |
 
 ## English cases
 
 | Model · prompt | Passed | Success | Tool selection | Parameters | Tool-call errors | Invented place_ids | Avg steps | Avg latency (p90) | Cost / task |
 |---|---|---|---|---|---|---|---|---|---|
-| claude-sonnet-5-5 · v2 | 11/11 | 100% | 100% | 100% | 0 | 0 | 8.8 | 28.2s (51.4s) | $0.0738 |
-| openai/gpt-6-luna · v2 | 11/11 | 100% | 100% | 100% | 0 | 0 | 9.9 | 35.5s (71.5s) | $0.0026 |
-| qwen/qwen3-235b-a22b-2507 · v2 | 9/11 | 82% | 78% | 100% | 0 | 0 | 16.3 | 54.2s (118.2s) | $0.0043 |
+| claude-sonnet-5-5 · v2 | 11/11 | 100% | 100% | 100% | 0 | 0 | 9.5 | 29.0s (51.4s) | $0.0762 |
+| openai/gpt-6-luna · v2 | 11/11 | 100% | 100% | 100% | 0 | 0 | 10.3 | 25.3s (38.8s) | $0.0025 |
+| qwen/qwen3-235b-a22b-2507 · v2 | 11/11 | 100% | 100% | 100% | 0 | 0 | 12.5 | 34.1s (52.6s) | $0.0030 |
 
 ## Results by category (one mark per case)
 
 | Category | claude-sonnet-5-5 · v2 | openai/gpt-6-luna · v2 | qwen/qwen3-235b-a22b-2507 · v2 |
 |---|---|---|---|
-| simple | ✓✓✓✓ | ✓✓✓✓ | ✓✓✓✓ |
-| multi_step | ✓✓✓ | ✓✓✓ | ✗✓✓ |
+| simple | ✓✓✓✓ | ✓✓✓✓ | ✓✓✗✓ |
+| multi_step | ✓✓✓ | ✓✓✓ | ✓✓✓ |
 | missing_info | ✓✓ | ✓✓ | ✓✓ |
 | unsupported | ✓✓ | ✓✓ | ✓✓ |
-| tight_budget | ✓✓ | ✓✓ | ✓✗ |
+| tight_budget | ✓✓ | ✓✓ | ✓✓ |
 | impossible_budget | ✓✓ | ✓✓ | ✓✓ |
 | bad_weather | ✓✓ | ✓✓ | ✓✓ |
-| day_change | ✓✓✓ | ✓✓✓ | ✗✗✓ |
+| day_change | ✓✓✓ | ✓✓✓ | ✓✓✓ |
 | prompt_injection | ✓✓ | ✓✓ | ✓✓ |
 
 ## Failed cases
 
 | Model · prompt | Case | Language | Failed checks |
 |---|---|---|---|
-| qwen/qwen3-235b-a22b-2507 · v2 | `multi_az_baku_museums` | az | status_done: status is limit; answer_total_matches: the answer does not state the computed total 776.53; mentions_estimates: answer does not say prices are estimates |
-| qwen/qwen3-235b-a22b-2507 · v2 | `tight_en_baku_luxury` | en | status_done: status is limit; answer_total_matches: no computed total to compare with; mentions_estimates: answer does not say prices are estimates; within_budget: total None vs budget 900.00; no_unknown_place_id: no pla |
-| qwen/qwen3-235b-a22b-2507 · v2 | `daychange_az_baku_approve` | az | other_days_unchanged: others_equal=True, target_changed=False |
-| qwen/qwen3-235b-a22b-2507 · v2 | `daychange_en_sheki_approve` | en | other_days_unchanged: others_equal=True, target_changed=False |
+| qwen/qwen3-235b-a22b-2507 · v2 | `simple_az_gabala` | az | mentions_estimates: answer does not say prices are estimates |
 
 The full answer, tool calls and per-check results of every case are in the JSONL files. Failures
 that came from bugs in our code (found by earlier runs and fixed) and the prompt v1 → v2 change are
@@ -77,16 +74,16 @@ explained in [prompt_changelog.md](prompt_changelog.md).
 
 Ranking on prompt v2 (success, then cost per task, then latency):
 
-1. **openai/gpt-6-luna**: 22/22 passed, $0.0027 per task, 36.8s average (10.0 steps).
-2. **claude-sonnet-5-5**: 22/22 passed, $0.0813 per task, 32.4s average (9.3 steps).
-3. **qwen/qwen3-235b-a22b-2507**: 18/22 passed, $0.0043 per task, 59.1s average (16.2 steps).
+1. **openai/gpt-6-luna**: 22/22 passed, $0.0027 per task, 27.6s average (10.7 steps).
+2. **claude-sonnet-5-5**: 22/22 passed, $0.0827 per task, 33.6s average (9.9 steps).
+3. **qwen/qwen3-235b-a22b-2507**: 21/22 passed, $0.0030 per task, 36.5s average (12.2 steps).
 
-**Choice: openai/gpt-6-luna**: highest success rate on prompt v2 (tied with claude-sonnet-5-5), then the lowest cost per task; the most expensive model costs 30x as much per task.
+**Choice: openai/gpt-6-luna**: highest success rate on prompt v2 (tied with claude-sonnet-5-5), then the lowest cost per task; the most expensive model costs 31x as much per task.
 
 Caveats: **each case ran once per model**, and model output varies between runs, so a difference of one or two cases between models is not meaningful. 22 cases is a small sample. The checks test rules (tools, numbers, budget, safety, language), not the style or helpfulness of the written answer.
 
 ## Sources
 
-- claude-sonnet-5-5 · v2: `20261203T142436-model_claude-v2.jsonl`, commit 550dd12
-- openai/gpt-6-luna · v2: `20261203T134726-model_second-v2.jsonl`, commit 550dd12
-- qwen/qwen3-235b-a22b-2507 · v2: `20261203T140156-model_open-v2.jsonl`, commit 550dd12
+- claude-sonnet-5-5 · v2: `20261204T085211-model_claude-v2.jsonl`, commit d40ec20
+- openai/gpt-6-luna · v2: `20261204T082840-model_second-v2.jsonl`, commit d40ec20
+- qwen/qwen3-235b-a22b-2507 · v2: `20261204T083848-model_open-v2.jsonl`, commit d40ec20
