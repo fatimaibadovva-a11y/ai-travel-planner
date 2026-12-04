@@ -1031,3 +1031,12 @@ def test_day_change_failure_is_in_the_result_and_shown_as_a_warning(
 
     assert result["day_change_error"]["en"].startswith("Could not change day 2")
     assert "same places" in result["day_change_error"]["en"]
+
+
+def test_final_prompt_asks_for_a_summary_not_the_day_tables() -> None:
+    llm = planning_llm()
+
+    run(llm, "2 günlük Bakı səfəri")
+
+    final_prompt = str(llm.seen[-1][-1].content)
+    assert "do NOT repeat it" in final_prompt and "one line per day" in final_prompt

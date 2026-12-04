@@ -3,8 +3,10 @@
 Cost rules (sample data, all amounts are estimates):
 - accommodation = hotel price_max × nights × rooms, one room per 2 travelers (rounded up)
 - meals, per day = price_max × travelers for each restaurant in the plan, plus the remaining meals
-  (up to MEALS_PER_DAY minus the meals the user removed from that day) at that day's average
-  restaurant price (if none, the city average)
+  (up to MEALS_PER_DAY minus the meals the user removed from that day). The first of them is
+  breakfast: included in the hotel price on a trip with nights, otherwise priced at the cheapest
+  restaurant of the city. The others are priced at that day's average restaurant price (if none,
+  the city average)
 - activities = price_max × travelers for every attraction in the plan
 - transport, for every ride of a day (hotel → first stop, between stops, last stop → hotel; no hotel
   rides on a trip without nights); the mode is chosen by code:
@@ -80,7 +82,10 @@ class DayCost(BaseModel):
     from_hotel: LegCost | None = None
     to_hotel: LegCost | None = None
     other_meals: int
-    """Meals of the day that are not a restaurant in the plan (e.g. breakfast)."""
+    """Paid meals of the day that are not a restaurant in the plan."""
+
+    breakfast_included: bool = False
+    """Breakfast is in the hotel price (trips with nights), so it is not counted."""
 
     other_meals_amount: Decimal
     total: Decimal
@@ -193,6 +198,7 @@ COST_TEXT = {
     "az": {
         "hotel": "{name}: {nights} gecə × {rooms} otaq",
         "meals": "{meals} yemək/gün × {days} gün × {travelers} nəfər",
+        "breakfast": " (səhər yeməyi otelin qiymətinə daxildir)",
         "activity": "{name} × {travelers} nəfər",
         "taxi": "taksi {km} km × {rate} {currency}/km",
         "taxi_cars": "taksi {km} km × {rate} {currency}/km × {cars} maşın",
@@ -202,6 +208,7 @@ COST_TEXT = {
     "en": {
         "hotel": "{name}: {nights} night{s_nights} × {rooms} room{s_rooms}",
         "meals": "{meals} meals/day × {days} day{s_days} × {travelers} {people}",
+        "breakfast": " (breakfast is included in the hotel price)",
         "activity": "{name} × {travelers} {people}",
         "taxi": "taxi {km} km × {rate} {currency}/km",
         "taxi_cars": "taxi {km} km × {rate} {currency}/km × {cars} cars",
@@ -289,8 +296,13 @@ def calculate_cost(
         if not pool:
             raise ToolCallError(ErrorCode.NOT_FOUND, f"No restaurant prices known for {plan.city}.")
         average = sum((p.estimated_price_max for p in pool), Decimal(0)) / len(pool)
-        other_meals = max(meals_per_day - day.skipped_meals - len(restaurants), 0)
-        other_meals_amount = _money(average * travelers * other_meals)
+        cheapest = min(p.estimated_price_max for p in (city_restaurants or pool))
+        unplanned = max(meals_per_day - day.skipped_meals - len(restaurants), 0)
+        breakfast_included = plan.nights > 0 and unplanned > 0
+        other_meals = unplanned - breakfast_included
+        breakfast = Decimal(0) if plan.nights > 0 or not unplanned else cheapest * travelers
+        later_meals = max(unplanned - 1, 0)
+        other_meals_amount = _money(breakfast + average * travelers * later_meals)
         meals = sum((group_price(p, travelers) for p in restaurants), other_meals_amount)
         visits = [
             CostItem(
@@ -316,6 +328,7 @@ def calculate_cost(
                 from_hotel=ride(first, day.day_number) if first else None,
                 to_hotel=ride(last, day.day_number) if last else None,
                 other_meals=other_meals,
+                breakfast_included=breakfast_included,
                 other_meals_amount=other_meals_amount,
                 total=sum((i.amount for i in visits), meals),
             )
@@ -331,7 +344,8 @@ def calculate_cost(
             category="meals",
             description=cost_text(
                 "meals", meals=meals_per_day, days=len(plan.days), travelers=travelers
-            ),
+            )
+            + (cost_text("breakfast") if plan.nights else ""),
             amount=_money(meals_total),
         )
     )

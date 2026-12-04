@@ -293,12 +293,13 @@ def test_estimate_cost_with_known_numbers() -> None:
     )
 
     assert cost.accommodation == Decimal("200.00")  # 100 × 1 night × 2 rooms (3 travelers)
-    assert cost.meals == Decimal("360.00")  # 20 × 3 travelers × 3 meals × 2 days
+    # 20 × 3 travelers × 2 meals × 2 days: with a night, breakfast is in the hotel price
+    assert cost.meals == Decimal("240.00") and all(d.breakfast_included for d in cost.days)
     assert cost.activities == Decimal("30.00")  # 10 × 3 travelers
     # Day 1: hotel → 2 → 3 → hotel = 2 + 5 + 3 km; day 2: hotel → 3 → hotel = 4 + 3 km; × 0.8
     assert cost.transport == Decimal("13.60")
     assert [sum(leg.distance_km for leg in d.rides()) for d in cost.days] == [10, 7]
-    assert cost.total == Decimal("603.60") and cost.is_estimate
+    assert cost.total == Decimal("483.60") and cost.is_estimate
     assert sum(d.total for d in cost.days) + cost.accommodation == cost.total
 
 
@@ -315,6 +316,9 @@ def test_trip_without_nights_has_no_hotel_rides() -> None:
 
         assert cost.transport == Decimal("4.00") and cost.accommodation == 0
         assert cost.days[0].from_hotel is None and cost.days[0].to_hotel is None
+        # No night, so breakfast is paid: at the cheapest restaurant (20), 3 travelers
+        assert not cost.days[0].breakfast_included
+        assert cost.meals == Decimal("180.00")  # lunch 60 + breakfast 60 + 1 other meal 60
 
 
 RULES = TransportRules(taxi_price_per_km=Decimal("0.8"))

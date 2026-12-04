@@ -48,6 +48,7 @@ TEXT = {
         "free_before_lunch": "Sərbəst vaxt / nahara hazırlıq",
         "free_before_dinner": "Sərbəst vaxt / şam yeməyinə hazırlıq",
         "other_meals": "Digər yeməklər (cədvəldən kənar): {n}",
+        "breakfast": "Səhər yeməyi: otelin qiymətinə daxildir",
         "temp": "maks. {max}° / min. {min}°",
         "no_forecast": "Hava: proqnoz yoxdur",
         "outdoor": "Gün {n}: pis hava gözlənilir, amma bu yerlər açıq havadadır: {names}.",
@@ -71,6 +72,7 @@ TEXT = {
         "free_before_lunch": "Free time / before lunch",
         "free_before_dinner": "Free time / before dinner",
         "other_meals": "Other meals (not scheduled): {n}",
+        "breakfast": "Breakfast: included in the hotel price",
         "temp": "max {max}° / min {min}°",
         "no_forecast": "Weather: no forecast",
         "outdoor": "Day {n}: bad weather is expected, but these places are outdoors: {names}.",
@@ -378,6 +380,16 @@ def build_schedule(
         if leg := day_cost.to_hotel:
             rows.append(ride_row(leg, "to_hotel", now, cost.currency, language))
             now += leg.duration_min
+        if day_cost.breakfast_included:
+            rows.append(
+                {
+                    "time": "",
+                    "name": text["breakfast"],
+                    "category": "other_meals",
+                    "indoor_outdoor": "",
+                    "price": "",
+                }
+            )
         if day_cost.other_meals:
             rows.append(
                 {

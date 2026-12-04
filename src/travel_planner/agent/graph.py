@@ -1910,11 +1910,11 @@ def build_graph(  # noqa: C901 - one closure per node keeps the wiring readable 
             HumanMessage(
                 f"Write the final answer for the user in {LANGUAGE_NAMES[language]}, using only "
                 "the data below. Copy every number exactly; do not calculate anything. Copy place "
-                "names exactly as written in the data and never translate them. For each day in "
-                "plan.days write its header, then every entry of items in the given order on its "
-                "own line (time, name, price; travel legs and free time too), then day_total. "
-                "Copy times, names and prices exactly and never add descriptions of places. "
-                "Give the hotel with its price, "
+                "names exactly as written in the data and never translate them. The app already "
+                "shows every day as a table (times, places, rides, prices, day totals), so do NOT "
+                "repeat it: no times, no per-item prices, no travel legs, no day totals. Write a "
+                "short summary instead: one line per day with its date and the names of its "
+                "places, then the hotel with its price, "
                 "and repeat budget_note and schedule_warnings if there are any. "
                 + errors_note
                 + weather_note

@@ -175,8 +175,16 @@ def test_texts_follow_the_request_language() -> None:
     assert en_days[0]["items"][1]["price"] == "~30 AZN (2 people)"
     assert "Oteldən · 🚕 Taksi: 2.33 km, 7 dəq" in [r["name"] for r in az_days[0]["items"]]
     az, en = ([i.description for i in c.items] for c in (az_cost, en_cost))
-    assert az[:3] == ["AZ1: 1 gecə × 1 otaq", "3 yemək/gün × 2 gün × 2 nəfər", "AZ2 × 2 nəfər"]
-    assert en[:3] == ["EN1: 1 night × 1 room", "3 meals/day × 2 days × 2 people", "EN2 × 2 people"]
+    assert az[:3] == [
+        "AZ1: 1 gecə × 1 otaq",
+        "3 yemək/gün × 2 gün × 2 nəfər (səhər yeməyi otelin qiymətinə daxildir)",
+        "AZ2 × 2 nəfər",
+    ]
+    assert en[:3] == [
+        "EN1: 1 night × 1 room",
+        "3 meals/day × 2 days × 2 people (breakfast is included in the hotel price)",
+        "EN2 × 2 people",
+    ]
     assert az[-1].startswith("taksi ") and en[-1].startswith("taxi ")
 
 
