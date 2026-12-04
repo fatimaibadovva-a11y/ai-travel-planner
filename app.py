@@ -101,6 +101,7 @@ TEXTS: dict[str, dict[str, Any]] = {
         },
         "slots": {
             "breakfast": "səhər yeməyi",
+            "hotel": "otel",
             "morning": "səhər",
             "lunch": "nahar",
             "afternoon": "günorta",
@@ -108,6 +109,8 @@ TEXTS: dict[str, dict[str, Any]] = {
             "evening": "axşam",
         },
         "old_day_plan": "**{day} indi belədir:**",
+        "old_hotel": "**İndiki otel:**",
+        "new_hotel": "**Yeni otel:**",
         "full_plan": "Bütün plan",
         "categories": {
             "hotel": "otel",
@@ -229,6 +232,7 @@ TEXTS: dict[str, dict[str, Any]] = {
         },
         "slots": {
             "breakfast": "breakfast",
+            "hotel": "hotel",
             "morning": "morning",
             "lunch": "lunch",
             "afternoon": "afternoon",
@@ -236,6 +240,8 @@ TEXTS: dict[str, dict[str, Any]] = {
             "evening": "evening",
         },
         "old_day_plan": "**{day} now:**",
+        "old_hotel": "**Current hotel:**",
+        "new_hotel": "**New hotel:**",
         "full_plan": "Full plan",
         "categories": {
             "hotel": "hotel",
@@ -677,6 +683,8 @@ for index, message in enumerate(messages):
             day = day_label(pending.get("day_number") or 0, lang)
             old_title = T["old_day_plan"].format(day=day)
             new_title = T["new_day_plan"].format(day=day)
+            if pending.get("action") == "change_hotel":
+                old_title, new_title = T["old_hotel"], T["new_hotel"]
             if pending.get("old_day"):
                 st.info(day_change_lines(old_title, pending["old_day"], lang))
             st.warning(day_change_lines(new_title, pending.get("new_day", []), lang))

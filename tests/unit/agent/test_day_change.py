@@ -130,7 +130,7 @@ def test_unclear_action_is_asked_then_the_answer_completes_it() -> None:
 
     asked = say(llm, graph, "2-ci gün nahar haqqında", update_day_number=2, target_slot="lunch")
 
-    assert asked["update_question"] is True and "__interrupt__" not in asked
+    assert asked["update_question"] and "__interrupt__" not in asked
     assert asked["final_answer"] == (
         "2-ci gün: naharı tamamilə çıxarım, yoxsa başqa restoranla əvəz edim?"
     )
@@ -161,7 +161,7 @@ def test_a_target_that_is_not_in_the_day_lists_the_day_and_asks(slot: str, start
     assert (
         "nahar: Naxçıvan" in asked["final_answer"] and "Hansını dəyişim?" in asked["final_answer"]
     )
-    assert asked["plan"] == before["plan"] and asked["update_question"] is True
+    assert asked["plan"] == before["plan"] and asked["update_question"]
 
 
 def test_rejected_change_is_one_line_and_keeps_the_plan(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -193,3 +193,93 @@ def test_approved_change_is_a_short_line_and_the_changed_day_only(
     day_1, day_2 = (day["header"] for day in result["data"]["plan"]["days"])
     assert day_2 in answer and day_1 not in answer  # only the changed day
     assert "təxmin" in answer
+
+
+def test_add_puts_one_place_in_a_free_slot_and_changes_nothing_else() -> None:
+    llm, graph, before = plan_first()
+    llm.structured["ReplacementChoice"] = [{"place_ids": [15]}]  # Underground Bath
+
+    paused = say(
+        llm, graph, "2-ci günə bir hamam da əlavə et",
+        update_day_number=2, update_action="add", target_category="attraction", target_kind="hamam",
+    )  # fmt: skip
+    after = approve(graph)
+
+    assert paused["__interrupt__"][0].value["action"] == "add"
+    old, new = ids(before, 2), ids(after, 2)
+    assert [i for i in new if i != 15] == old and len(new) == len(old) + 1  # lunch stays
+    assert ids(after, 1) == ids(before, 1)
+
+
+def test_add_of_a_kind_already_in_the_day_asks_first_and_yes_adds_it() -> None:
+    llm, graph, before = plan_first()
+
+    asked = say(
+        llm, graph, "2-ci günə bir muzey də əlavə et",
+        update_day_number=2, update_action="add", target_category="attraction", target_kind="muzey",
+    )  # fmt: skip
+
+    assert asked["final_answer"].startswith("2-ci gündə artıq muzey var:")
+    assert asked["final_answer"].endswith("Daha birini əlavə edim?")
+    assert asked["plan"] == before["plan"]
+
+    llm.structured["ReplacementChoice"] = [{"place_ids": [15]}]
+    paused = say(llm, graph, "hə", intent="other")  # a bare yes: code knows the question
+    assert paused["__interrupt__"][0].value["action"] == "add"
+
+
+def test_hotel_change_keeps_every_day_and_needs_approval() -> None:
+    llm, graph, before = plan_first()  # hotel 1: Four Seasons, the most expensive
+    llm.structured["ReplacementChoice"] = [{"place_ids": [4]}]  # Mirage Inn
+
+    paused = say(llm, graph, "oteli dəyiş, daha ucuz otel olsun", update_action="change_hotel")
+    card = paused["__interrupt__"][0].value
+    candidates = str(llm.seen[-1][-1].content)
+    after = approve(graph)
+
+    assert card["action"] == "change_hotel" and Decimal(card["difference"]) < 0
+    assert '"place_id": 1,' not in candidates.split("candidates only")[1]  # not the same hotel
+    plan_before, plan_after = (TripPlan.model_validate(s["plan"]) for s in (before, after))
+    assert plan_after.hotel_place_id == 4 and plan_after.days == plan_before.days
+    assert after["final_answer"].startswith("Otel dəyişdirildi: Miraj Inn")
+    assert 1 in after["rejected_place_ids"]
+
+
+def test_a_removed_place_is_never_offered_again() -> None:
+    llm, graph, _ = plan_first()
+    say(llm, graph, "2-ci gün şam yeməyini sil", update_day_number=2, update_action="remove",
+        target_slot="dinner")  # fmt: skip
+    approve(graph)
+    llm.structured["ReplacementChoice"] = [{"place_ids": [9]}]
+
+    say(llm, graph, "1-ci günün naharını dəyiş", update_day_number=1, update_action="replace",
+        target_slot="lunch")  # fmt: skip
+
+    candidates = str(llm.seen[-1][-1].content).split("candidates only")[1]
+    assert '"place_id": 8,' not in candidates  # Chio Chio San was removed by the user
+
+
+@pytest.mark.parametrize(
+    "request_fields",
+    [
+        {"update_day_number": 9, "update_action": "remove", "target_slot": "lunch"},
+        {"update_action": "change_hotel"},  # no other hotel cheaper than the cheapest
+        {"update_day_number": 2, "update_action": "replace", "target_slot": "lunch"},
+    ],
+)
+def test_errors_are_templates_in_the_conversation_language(
+    request_fields: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    llm = planning_llm(plans=[{**FULL_DAYS, "hotel_place_id": 4}])  # the cheapest hotel
+    graph = build_graph(llm, InMemorySaver(), today=lambda: TODAY)
+    graph.invoke({"request_text": "2 günlük Bakı səfəri"}, graph_config("t1"))
+    monkeypatch.setattr(api, "get_graph", lambda *args: graph)
+    llm.structured["ReplacementChoice"] = [{"place_ids": [999]}, {"place_ids": [998]}]
+    llm.structured["ParsedRequest"] = [parsed(intent="update_day", **NO_TRIP, **request_fields)]
+
+    result = api.final_result(api.plan_trip("dəyiş, daha ucuz", "t1"))
+
+    answer = result["answer"]
+    assert answer and "None" not in answer
+    assert not any(word in answer for word in ("Could not", "does not", "expected", "place_id"))
+    assert result["day_change_error"]["az"] == answer
