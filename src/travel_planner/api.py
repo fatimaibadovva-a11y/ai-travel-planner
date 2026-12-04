@@ -224,6 +224,8 @@ def _no_graph(thread_id: str, run_id: str, exc: Exception) -> dict[str, Any]:
         "budget_verdict": None,
         "service_notes": [],
         "day_change_error": None,
+        "result_kind": "text",
+        "changed_day": None,
         "answer": f"{ERROR_TEXT['az']} · {ERROR_TEXT['en']} ({code})",  # language not known yet
         "language": "az",
         "thread_id": thread_id,
@@ -231,6 +233,29 @@ def _no_graph(thread_id: str, run_id: str, exc: Exception) -> dict[str, Any]:
         "pending_approval": None,
         "data": {},
     }
+
+
+ResultKind = Literal["plan", "approval", "day_updated", "day_rejected", "text"]
+
+
+def result_kind(values: dict[str, Any], status: str) -> ResultKind:
+    """What the UI shows under the answer.
+
+    plan: the full plan · approval: the old and the new day with the cost impact · day_updated:
+    the changed day (the full plan only on request) · day_rejected and text: the answer only.
+    """
+    intent = values.get("intent")
+    if status == "needs_approval":
+        return "approval"
+    if status in ("limit", "error", "needs_input") or values.get("day_change_error"):
+        return "text"
+    if intent == "update_day" and values.get("update_approved") is True:
+        return "day_updated"
+    if intent == "update_day" and values.get("update_approved") is False:
+        return "day_rejected"
+    if intent == "plan" and values.get("plan"):
+        return "plan"
+    return "text"
 
 
 def _tool_names(node: str, update: dict[str, Any] | None) -> list[str]:
@@ -271,6 +296,8 @@ def _result(
         status = "needs_approval"
     elif values.get("intent") == "plan" and values.get("missing_fields"):
         status = "needs_input"
+    elif values.get("intent") == "update_day" and values.get("update_question"):
+        status = "needs_input"  # a clarifying question about the day change
     else:
         status = VERDICT_STATUS.get((verdict or {}).get("status", ""), "done")
 
@@ -280,6 +307,8 @@ def _result(
         "budget_verdict": verdict,
         "service_notes": values.get("service_notes") or [],
         "day_change_error": values.get("day_change_error"),
+        "result_kind": result_kind(values, status),
+        "changed_day": values.get("update_day_number"),
         "answer": answer,
         "language": language,
         "thread_id": thread_id,

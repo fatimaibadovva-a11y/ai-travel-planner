@@ -230,8 +230,8 @@ def test_exhausted_fixer_explains_why_nothing_changed(
     ("intent", "status", "shown"),
     [
         ("plan", "done", True),
-        ("update_day", "done", True),
-        ("update_day", "needs_approval", True),
+        ("update_day", "done", False),  # a day change shows only the changed day
+        ("update_day", "needs_approval", False),  # the approval card, no plan below it
         ("question", "done", False),
         ("other", "done", False),
         ("plan", "needs_input", False),
@@ -358,7 +358,62 @@ def test_day_change_error_is_a_warning_in_the_interface_language() -> None:
     app.run()
 
     assert not app.exception and app.warning[0].value == "Gün 2 dəyişdirilə bilmədi."
-    assert app.tabs  # the unchanged plan is still shown
+    assert "Gün 2 dəyişdirilə bilmədi." not in all_markdown(app)  # shown once, as the warning
+    assert not app.tabs  # no plan under a failed change
+
+
+@pytest.mark.parametrize(
+    ("kind", "expander"),
+    [("day_updated", True), ("day_rejected", False), ("text", False)],
+)
+def test_after_a_day_change_only_the_answer_and_a_collapsed_full_plan(
+    kind: str, expander: bool
+) -> None:
+    app = AppTest.from_file(str(APP), default_timeout=60)
+    answer = "2-ci gün yeniləndi. Yeni cəm: 215 AZN."
+    app.session_state["messages"] = [*MESSAGES[:-1], {**MESSAGES[-1], "content": answer}]
+    app.session_state["result"] = {
+        **RESULT,
+        "intent": "update_day",
+        "result_kind": kind,
+        "answer": answer,
+    }
+    app.run()
+
+    assert not app.exception and answer in all_markdown(app)
+    assert ("Bütün plan" in [e.label for e in app.expander]) is expander
+    assert not app.metric or expander  # the cost metrics only inside the collapsed full plan
+
+
+def test_approval_card_shows_the_old_and_the_new_day_without_the_plan() -> None:
+    app = AppTest.from_file(str(APP), default_timeout=60)
+    app.session_state["messages"] = [
+        *MESSAGES,
+        {"role": "assistant", "content": "", "steps": [], "status": "needs_approval"},
+    ]
+    app.session_state["result"] = {
+        **RESULT,
+        "intent": "update_day",
+        "status": "needs_approval",
+        "result_kind": "approval",
+        "pending_approval": {
+            "day_number": 2,
+            "action": "remove",
+            "old_day": ["lunch: Sədəf", "dinner: Firuzə"],
+            "new_day": ["dinner: Firuzə"],
+            "new_total": "780.00",
+            "difference": "-24.00",
+            "within_budget": True,
+            "currency": "AZN",
+        },
+    }
+    app.run()
+
+    assert not app.exception
+    old = " ".join(box.value for box in app.info)
+    assert "nahar: Sədəf" in old and "-24.00 AZN" in old
+    assert "nahar" not in "".join(w.value for w in app.warning)  # the new day has no lunch
+    assert not app.tabs  # no full plan under the card
 
 
 # --- online demo ---------------------------------------------------------------------------------

@@ -99,7 +99,16 @@ TEXTS: dict[str, dict[str, Any]] = {
             "amount": "məbləğ",
             "cost_category": "kateqoriya",
         },
-        "slots": {"morning": "səhər", "afternoon": "günorta", "evening": "axşam"},
+        "slots": {
+            "breakfast": "səhər yeməyi",
+            "morning": "səhər",
+            "lunch": "nahar",
+            "afternoon": "günorta",
+            "dinner": "şam yeməyi",
+            "evening": "axşam",
+        },
+        "old_day_plan": "**{day} indi belədir:**",
+        "full_plan": "Bütün plan",
         "categories": {
             "hotel": "otel",
             "restaurant": "restoran",
@@ -218,7 +227,16 @@ TEXTS: dict[str, dict[str, Any]] = {
             "amount": "amount",
             "cost_category": "category",
         },
-        "slots": {"morning": "morning", "afternoon": "afternoon", "evening": "evening"},
+        "slots": {
+            "breakfast": "breakfast",
+            "morning": "morning",
+            "lunch": "lunch",
+            "afternoon": "afternoon",
+            "dinner": "dinner",
+            "evening": "evening",
+        },
+        "old_day_plan": "**{day} now:**",
+        "full_plan": "Full plan",
         "categories": {
             "hotel": "hotel",
             "restaurant": "restaurant",
@@ -424,14 +442,23 @@ def show_cost_impact(pending: dict[str, Any], lang: str) -> None:
         st.info(f"{text} {t['impact_within']}" if within else text)
 
 
+def result_kind(result: dict[str, Any]) -> str:
+    """plan / approval / day_updated / day_rejected / text (set by the API)."""
+    if kind := result.get("result_kind"):
+        return str(kind)
+    plan_status = result.get("status") in ("done", "over_budget", "budget_unchecked")
+    return "plan" if result.get("intent") == "plan" and plan_status else "text"
+
+
 def should_show_plan(result: dict[str, Any]) -> bool:
-    """Only plan turns show the plan; questions, "other" and missing details are text only."""
-    return result.get("intent") in ("plan", "update_day") and result.get("status") in (
-        "done",
-        "over_budget",
-        "budget_unchecked",
-        "needs_approval",
-    )
+    """Only a new plan shows the full plan; questions, clarifying questions, "other" and day
+    changes show only what is relevant to them."""
+    return result_kind(result) == "plan"
+
+
+def day_change_lines(title: str, lines: list[str], lang: str) -> str:
+    rows = "\n".join(f"- {translate_prefix(line, TEXTS[lang]['slots'])}" for line in lines)
+    return f"{title}\n\n{rows or '-'}"
 
 
 def show_verdict(verdict: dict[str, Any] | None, lang: str) -> None:
@@ -631,8 +658,11 @@ for index, message in enumerate(messages):
             st.markdown(message["content"])
             continue
         status = message.get("status")
+        day_error = (result or {}).get("day_change_error") if is_last else None
         if status in ("limit", "error"):
             st.error(message["content"])
+        elif day_error:
+            st.warning(day_error[lang])  # instead of the text: the reason, in the UI language
         elif message["content"]:
             st.markdown(message["content"])
         elif status == "needs_approval":
@@ -641,27 +671,27 @@ for index, message in enumerate(messages):
         if not (is_last and result):
             continue
         data: dict[str, Any] = result.get("data") or {}
-        if day_error := result.get("day_change_error"):
-            st.warning(day_error[lang])
+        kind = result_kind(result)
         if result["status"] == "needs_approval":
             pending = result.get("pending_approval") or {}
-            day_number = pending.get("day_number") or 0
-            st.warning(
-                T["new_day_plan"].format(day=day_label(day_number, lang))
-                + "\n\n"
-                + "\n".join(
-                    f"- {translate_prefix(line, T['slots'])}" for line in pending.get("new_day", [])
-                )
-            )
+            day = day_label(pending.get("day_number") or 0, lang)
+            old_title = T["old_day_plan"].format(day=day)
+            new_title = T["new_day_plan"].format(day=day)
+            if pending.get("old_day"):
+                st.info(day_change_lines(old_title, pending["old_day"], lang))
+            st.warning(day_change_lines(new_title, pending.get("new_day", []), lang))
             show_cost_impact(pending, lang)
             approve_col, reject_col, _ = st.columns([1, 1, 4])
             if approve_col.button(T["approve"], type="primary"):
                 send(api.approve_update(thread, True, model_key), T["you_approved"], lang)
             if reject_col.button(T["reject"]):
                 send(api.approve_update(thread, False, model_key), T["you_rejected"], lang)
-        if should_show_plan(result):
+        if kind == "plan":
             show_service_notes(result.get("service_notes", []), lang)
             show_plan(data, lang, result.get("language") or lang, result.get("budget_verdict"))
+        elif kind == "day_updated":  # the answer shows the changed day; the rest on request
+            with st.expander(T["full_plan"]):
+                show_plan(data, lang, result.get("language") or lang, result.get("budget_verdict"))
 
 has_plan = bool(result and (result.get("data") or {}).get("plan"))
 typed = st.chat_input(T["chat_placeholder_plan"] if has_plan else T["chat_placeholder"])

@@ -179,7 +179,9 @@ def test_day_change_over_the_budget_is_over_budget_and_keeps_other_days(
     result = api.final_result(api.approve_update("t1", True))
 
     assert result["status"] == "over_budget" and result["budget_verdict"]["rounds"] == 0
-    assert result["answer"].startswith("Büdcəyə uyğun plan tapılmadı.")
+    excess = result["budget_verdict"]["excess"]
+    assert result["answer"].startswith("2-ci gün yeniləndi.")
+    assert f"{excess} AZN artıq" in result["answer"]
     assert result["data"]["plan"]["days"][0] == first["data"]["plan"]["days"][0]
 
 

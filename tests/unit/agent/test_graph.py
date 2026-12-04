@@ -231,10 +231,12 @@ def test_update_day_needs_approval_and_keeps_other_days_equal(budget: int) -> No
     assert [i.place_id for i in after.days[1].ordered_items] == [13, 14, 5]
     assert after.hotel_place_id == before.hotel_place_id
     assert state["fix_round"] == 0  # the fixer never runs after a day change
-    assert state["update_approved"] is True and state["final_answer"].endswith("UPDATED ANSWER")
+    answer = state["final_answer"]
+    assert state["update_approved"] is True and answer.startswith("2-ci gün yeniləndi. Yeni cəm:")
+    assert "UPDATED ANSWER" not in answer  # written by code, not by the model
     over = state["budget_verdict"]["status"] == "over"
     assert over is (budget == 100)
-    assert state["final_answer"].startswith("Büdcəyə uyğun plan tapılmadı.") is over
+    assert ("artıq" in answer) is over and ("qalır" in answer) is not over
 
 
 def test_injected_text_in_a_place_description_never_reaches_the_llm(env: Path) -> None:
@@ -1008,8 +1010,7 @@ def test_too_few_candidates_fail_without_a_model_call(monkeypatch: pytest.Monkey
 
     result = api.final_result(api.plan_trip("ikinci günü dəyiş", "t1"))
 
-    assert "DayChoice" not in str(llm.seen[calls_before:])  # parse and final only
-    assert len(llm.seen) - calls_before == 2
+    assert len(llm.seen) - calls_before == 1  # only the parse: no DayChoice, no final text
     assert result["day_change_error"]["az"].startswith("Gün 2 dəyişdirilə bilmədi")
     after = graph.get_state({"configurable": {"thread_id": "t1"}}).values["plan"]
     assert after == before["plan"] and result["status"] == "done"

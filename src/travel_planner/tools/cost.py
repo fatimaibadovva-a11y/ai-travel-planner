@@ -3,7 +3,8 @@
 Cost rules (sample data, all amounts are estimates):
 - accommodation = hotel price_max × nights × rooms, one room per 2 travelers (rounded up)
 - meals, per day = price_max × travelers for each restaurant in the plan, plus the remaining meals
-  (up to MEALS_PER_DAY) at that day's average restaurant price (if none, the city average)
+  (up to MEALS_PER_DAY minus the meals the user removed from that day) at that day's average
+  restaurant price (if none, the city average)
 - activities = price_max × travelers for every attraction in the plan
 - transport, for every ride of a day (hotel → first stop, between stops, last stop → hotel; no hotel
   rides on a trip without nights); the mode is chosen by code:
@@ -288,7 +289,7 @@ def calculate_cost(
         if not pool:
             raise ToolCallError(ErrorCode.NOT_FOUND, f"No restaurant prices known for {plan.city}.")
         average = sum((p.estimated_price_max for p in pool), Decimal(0)) / len(pool)
-        other_meals = max(meals_per_day - len(restaurants), 0)
+        other_meals = max(meals_per_day - day.skipped_meals - len(restaurants), 0)
         other_meals_amount = _money(average * travelers * other_meals)
         meals = sum((group_price(p, travelers) for p in restaurants), other_meals_amount)
         visits = [

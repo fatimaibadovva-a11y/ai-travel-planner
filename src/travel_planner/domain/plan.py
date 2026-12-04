@@ -28,6 +28,8 @@ class PlanItem(DomainModel):
 class DayPlan(DomainModel):
     day_number: int = Field(ge=1)
     items: tuple[PlanItem, ...] = ()
+    skipped_meals: int = Field(default=0, ge=0)
+    """Meals the user removed from this day; they are not counted as "other meals" either."""
 
     @model_validator(mode="after")
     def _check_items(self) -> "DayPlan":

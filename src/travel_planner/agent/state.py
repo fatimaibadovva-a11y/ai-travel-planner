@@ -59,6 +59,10 @@ class AgentState(TypedDict, total=False):
     weather_log: list[str]  # outdoor → indoor swaps on bad-weather days
     update_day_number: int | None
     update_instructions: str | None
+    update_action: Literal["replace", "remove"] | None  # None: not said by the user
+    target_slot: str | None  # breakfast | morning | lunch | afternoon | dinner | evening
+    target_category: Literal["restaurant", "attraction"] | None
+    update_question: bool  # the agent asked about the day change; the next answer completes it
     day_change_error: dict[str, str] | None  # why a day change failed, {"az": ..., "en": ...}
     pending_day: dict[str, Any] | None  # DayPlan waiting for approval
     update_approved: bool | None

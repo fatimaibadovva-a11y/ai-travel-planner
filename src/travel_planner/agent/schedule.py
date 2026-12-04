@@ -187,12 +187,13 @@ def optimize_day(day: DayPlan, places: Mapping[int, Place], hotel: Place | None)
 
     if length(after) >= length(before):
         return day
-    return DayPlan(
-        day_number=day.day_number,
-        items=tuple(
-            PlanItem(place_id=pid, day=day.day_number, order=k, time_slot=item.time_slot)
-            for k, (pid, item) in enumerate(zip(after, day.ordered_items, strict=True))
-        ),
+    return day.model_copy(  # keeps skipped_meals
+        update={
+            "items": tuple(
+                PlanItem(place_id=pid, day=day.day_number, order=k, time_slot=item.time_slot)
+                for k, (pid, item) in enumerate(zip(after, day.ordered_items, strict=True))
+            )
+        }
     )
 
 
@@ -217,6 +218,54 @@ def meal_anchors(stops: list[tuple[Place, TimeSlot]]) -> dict[int, int]:
         index, slot = meals[0]
         return {index: DINNER if slot is TimeSlot.EVENING else LUNCH}
     return {meals[0][0]: LUNCH, meals[-1][0]: DINNER} if meals else {}
+
+
+ROLES = ("breakfast", "morning", "lunch", "afternoon", "dinner", "evening")
+ROLE_TEXT = {
+    "az": {
+        "breakfast": "səhər yeməyi",
+        "morning": "səhər",
+        "lunch": "nahar",
+        "afternoon": "günorta",
+        "dinner": "şam yeməyi",
+        "evening": "axşam",
+    },
+    "en": {role: role for role in ROLES},
+}
+
+
+def item_roles(day: DayPlan, places: Mapping[int, Place]) -> list[tuple[PlanItem, str]]:
+    """Each item of the day with its role: lunch / dinner for the meal restaurants (the same rule
+    as the schedule), breakfast for a morning restaurant that opens the day, otherwise the slot."""
+    items = day.ordered_items
+    anchors = meal_anchors([(places[i.place_id], i.time_slot) for i in items])
+    roles = []
+    for index, item in enumerate(items):
+        if index in anchors:
+            role = "lunch" if anchors[index] == LUNCH else "dinner"
+        elif places[item.place_id].category == "restaurant" and (index, item.time_slot) == (
+            0,
+            TimeSlot.MORNING,
+        ):
+            role = "breakfast"
+        else:
+            role = item.time_slot.value
+        roles.append((item, role))
+    return roles
+
+
+def day_lines(
+    day: DayPlan, places: Mapping[int, Place], language: str, role_language: str | None = None
+) -> list[str]:
+    """E.g. ["lunch: Sədəf", "afternoon: Qız Qalası"]: role, then the place name in ``language``.
+
+    The role stays an English key (the UI translates it) unless ``role_language`` is given.
+    """
+    labels = ROLE_TEXT[role_language] if role_language else ROLE_TEXT["en"]
+    return [
+        f"{labels[role]}: {places[item.place_id].display_name(language)}"
+        for item, role in item_roles(day, places)
+    ]
 
 
 def day_name(number: int, language: str) -> str:
