@@ -20,7 +20,14 @@ from travel_planner.domain import (
     TripPlan,
     ValidationIssue,
 )
-from travel_planner.tools.cost import CostEstimate, LegCost, group_price, hotel_rides, hotel_rooms
+from travel_planner.tools.cost import (
+    CostEstimate,
+    LegCost,
+    group_price,
+    hotel_rides,
+    hotel_rooms,
+    is_breakfast_stop,
+)
 from travel_planner.tools.distance import haversine_km
 
 DAY_START = 9 * 60 + 30
@@ -214,7 +221,7 @@ def meal_anchors(stops: list[tuple[Place, TimeSlot]]) -> dict[int, int]:
     meals = [
         (i, slot)
         for i, (place, slot) in enumerate(stops)
-        if place.category == "restaurant" and not (i == 0 and slot is TimeSlot.MORNING)
+        if place.category == "restaurant" and not is_breakfast_stop(i, place, slot)
     ]
     if len(meals) == 1:
         index, slot = meals[0]
@@ -245,10 +252,7 @@ def item_roles(day: DayPlan, places: Mapping[int, Place]) -> list[tuple[PlanItem
     for index, item in enumerate(items):
         if index in anchors:
             role = "lunch" if anchors[index] == LUNCH else "dinner"
-        elif places[item.place_id].category == "restaurant" and (index, item.time_slot) == (
-            0,
-            TimeSlot.MORNING,
-        ):
+        elif is_breakfast_stop(index, places[item.place_id], item.time_slot):
             role = "breakfast"
         else:
             role = item.time_slot.value

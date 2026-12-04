@@ -187,9 +187,10 @@ rows (gaps of 30 minutes or more), group prices and day total. Day totals + hote
 The UI tabs and the data for the final answer use the same rows.
 
 **Meals** (`tools/cost.py`): each day counts `MEALS_PER_DAY` meals. Restaurants in the plan are priced one
-by one; the first meal without a restaurant is breakfast, included in the hotel price on a trip with
-nights (the city's cheapest restaurant on a day trip); the rest use the day's average restaurant price.
-A meal the user removed is not counted again.
+by one. A day that opens with a morning restaurant has its breakfast there; otherwise the first meal
+without a restaurant is breakfast, included in the hotel price on a trip with nights (the city's cheapest
+restaurant on a day trip). The rest use the day's average restaurant price. A meal the user removed is
+not counted again; removing a breakfast restaurant on a trip with nights means breakfast at the hotel.
 
 External calls use a timeout, up to 3 retries with exponential backoff, and return a `ToolError` on
 failure, never an empty string.

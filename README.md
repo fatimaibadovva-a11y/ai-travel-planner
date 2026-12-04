@@ -12,7 +12,8 @@ real data, and keeps it within the budget.
   coordinates from OpenStreetMap). The plan can only use places the search tool returned.
 - **Distances from OSRM** (road distance); if OSRM is down, a straight-line estimate labelled as approximate.
 - **All maths in Python**: accommodation, meals, activities, transport, total and the budget check. Breakfast is
-  counted as included in the hotel price (on a day trip it is priced at the city's cheapest restaurant).
+  counted as included in the hotel price (on a day trip it is priced at the city's cheapest restaurant), unless
+  the day starts at a restaurant.
 - **Budget fixing**: if the plan is over budget, the most expensive items are swapped for cheaper places of
   the same category, at most 3 rounds. If it still does not fit, the agent explains why and what to change.
 - **Bad weather**: indoor places are preferred on rainy days.
@@ -63,7 +64,8 @@ Measured on commit `fc54235` (2026-12-04), **each case once per model**, so a di
 meaningful. Every failure in these runs came from a check or a case, not from a wrong plan. The three failures of
 Luna and Qwen were fixed in `eval/` only (commit `6690f22`, same agent code) and passed when those cases alone
 were rerun; the table keeps the full runs. The Claude one (the booking check misreads a sentence about an ignored
-injection) is not fixed. Qwen's average latency includes one case of 645 s.
+injection) is not fixed. Qwen's average latency includes one case of 645 s. After these runs the meal rule was
+corrected (a day that starts at a restaurant no longer also gets a free breakfast); the eval was not rerun.
 
 Full metrics (tool selection, parameters, steps, latency, cost, AZ vs EN, every failed case):
 [docs/evaluation_report.md](docs/evaluation_report.md). What failed in v1 and how v2 fixed it:
@@ -227,8 +229,6 @@ python scripts/build_city_places.py  # → data/seed/ (same raw data, same outpu
   (for example it once wrote "2 nights" for a 2-day trip while the cost table correctly used 1 night).
 - **Small cities have few places** (Gabala: 6 restaurants), so a replacement can fail; the agent then says no
   unused place is left and keeps the plan.
-- **Breakfast is the first meal without a restaurant**: if a day already starts at a restaurant, the missing lunch is
-  the one counted as included, so that day's meals are underestimated.
 - **Changes by kind**: "remove the restaurants" removes every restaurant of that day (you see it before you
   approve).
 - **Simple schedule**: places are reordered only between meals (nearest neighbour); lunch waits for 13:00 and dinner for 19:00, so a day

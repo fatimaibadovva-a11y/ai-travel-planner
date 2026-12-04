@@ -293,13 +293,15 @@ def test_estimate_cost_with_known_numbers() -> None:
     )
 
     assert cost.accommodation == Decimal("200.00")  # 100 × 1 night × 2 rooms (3 travelers)
-    # 20 × 3 travelers × 2 meals × 2 days: with a night, breakfast is in the hotel price
-    assert cost.meals == Decimal("240.00") and all(d.breakfast_included for d in cost.days)
+    # Day 1: breakfast is in the hotel price; the dinner and one other meal are paid (120).
+    # Day 2 opens at a restaurant, so that is its breakfast and all three meals are paid (180).
+    assert cost.meals == Decimal("300.00")
+    assert [(d.breakfast_included, d.other_meals) for d in cost.days] == [(True, 1), (False, 2)]
     assert cost.activities == Decimal("30.00")  # 10 × 3 travelers
     # Day 1: hotel → 2 → 3 → hotel = 2 + 5 + 3 km; day 2: hotel → 3 → hotel = 4 + 3 km; × 0.8
     assert cost.transport == Decimal("13.60")
     assert [sum(leg.distance_km for leg in d.rides()) for d in cost.days] == [10, 7]
-    assert cost.total == Decimal("483.60") and cost.is_estimate
+    assert cost.total == Decimal("543.60") and cost.is_estimate
     assert sum(d.total for d in cost.days) + cost.accommodation == cost.total
 
 
@@ -319,6 +321,26 @@ def test_trip_without_nights_has_no_hotel_rides() -> None:
         # No night, so breakfast is paid: at the cheapest restaurant (20), 3 travelers
         assert not cost.days[0].breakfast_included
         assert cost.meals == Decimal("180.00")  # lunch 60 + breakfast 60 + 1 other meal 60
+
+
+def test_day_that_opens_at_a_restaurant_gets_no_second_breakfast() -> None:
+    places = {1: place(1, "hotel", "100"), 3: place(3, "restaurant", "20")}
+    cheap = place(4, "restaurant", "10")
+    first = PlanItem(place_id=3, day=1, order=0, time_slot="morning")
+    opens = DayPlan(day_number=1, items=(first,))
+    plan = TripPlan(city="Baku", start_date=date(2026, 12, 10), days=(opens,))
+    legs = {(1, 3): leg("1"), (3, 1): leg("1")}
+    rules = TransportRules(taxi_price_per_km=Decimal("0.8"))
+
+    day_trip = calculate_cost(plan, 3, places, legs, [cheap], 3, rules)
+    second = DayPlan(day_number=2, items=(first.model_copy(update={"day": 2}),))
+    stay = plan.model_copy(update={"hotel_place_id": 1, "days": (opens, second)})
+    overnight = calculate_cost(stay, 3, places, legs, [cheap], 3, rules)
+
+    # The two meals outside the plan are lunch and dinner: the day's average, never free or cheapest
+    assert day_trip.meals == Decimal("180.00") and overnight.meals == Decimal("360.00")
+    assert not any(d.breakfast_included for d in overnight.days)
+    assert "breakfast" not in next(i for i in overnight.items if i.category == "meals").description
 
 
 RULES = TransportRules(taxi_price_per_km=Decimal("0.8"))

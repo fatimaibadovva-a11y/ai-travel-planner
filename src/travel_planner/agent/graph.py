@@ -580,9 +580,12 @@ def remove_items(
     matched: list[tuple[PlanItem, str]],
     places: Mapping[int, Place],
     hotel: Place | None,
+    overnight: bool,
 ) -> DayPlan:
     """The day without the matched items; every other item stays. A removed restaurant is a
-    skipped meal (not counted as an "other meal" either), and the meal left keeps its role."""
+    skipped meal (not counted as an "other meal" either), and the meal left keeps its role. On a
+    trip with nights a removed breakfast restaurant is not skipped: breakfast is then the one in the
+    hotel price, and the other meals are still counted."""
     roles = {item.order: role for item, role in item_roles(day, places)}
     removed = {item.order for item, _ in matched}
     kept: list[PlanItem] = []
@@ -593,7 +596,11 @@ def remove_items(
         if roles[item.order] in ("lunch", "dinner"):  # no "free time until lunch" without lunch
             slot = TimeSlot.AFTERNOON if roles[item.order] == "lunch" else TimeSlot.EVENING
         kept.append(item.model_copy(update={"order": len(kept), "time_slot": slot}))
-    meals = sum(places[item.place_id].category == "restaurant" for item, _ in matched)
+    meals = sum(
+        places[item.place_id].category == "restaurant"
+        and not (overnight and roles[item.order] == "breakfast")
+        for item, _ in matched
+    )
     new_day = DayPlan(
         day_number=day.day_number, items=tuple(kept), skipped_meals=day.skipped_meals + meals
     )
@@ -1648,7 +1655,7 @@ def build_graph(  # noqa: C901 - one closure per node keeps the wiring readable 
             return ask(f"{missing}{question}", update_day_number=number)
 
         if action == "remove":
-            new_day = remove_items(day, matched, places, hotel)
+            new_day = remove_items(day, matched, places, hotel, overnight=plan.nights > 0)
             return propose(state, plan, number, day, new_day, places, language, calls=0)
 
         bad = number in _bad_weather_days(state, plan)

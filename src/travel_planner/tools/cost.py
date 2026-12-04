@@ -3,10 +3,10 @@
 Cost rules (sample data, all amounts are estimates):
 - accommodation = hotel price_max × nights × rooms, one room per 2 travelers (rounded up)
 - meals, per day = price_max × travelers for each restaurant in the plan, plus the remaining meals
-  (up to MEALS_PER_DAY minus the meals the user removed from that day). The first of them is
-  breakfast: included in the hotel price on a trip with nights, otherwise priced at the cheapest
-  restaurant of the city. The others are priced at that day's average restaurant price (if none,
-  the city average)
+  (up to MEALS_PER_DAY minus the meals the user removed from that day). Unless the day opens at a
+  restaurant (that is its breakfast), the first of them is breakfast: included in the hotel price on
+  a trip with nights, otherwise priced at the cheapest restaurant of the city. The others are priced
+  at that day's average restaurant price (if none, the city average)
 - activities = price_max × travelers for every attraction in the plan
 - transport, for every ride of a day (hotel → first stop, between stops, last stop → hotel; no hotel
   rides on a trip without nights); the mode is chosen by code:
@@ -31,7 +31,7 @@ from pydantic import BaseModel, Field
 
 from travel_planner.config import Settings, load_settings
 from travel_planner.db.repositories import PlaceRepository
-from travel_planner.domain import DayPlan, ErrorCode, Place, TripPlan
+from travel_planner.domain import DayPlan, ErrorCode, Place, TimeSlot, TripPlan
 from travel_planner.tools._base import (
     ToolCallError,
     current_language,
@@ -231,6 +231,11 @@ def _money(value: Decimal) -> Decimal:
     return value.quantize(CENT, rounding=ROUND_HALF_UP)
 
 
+def is_breakfast_stop(index: int, place: Place, slot: TimeSlot) -> bool:
+    """A restaurant that opens the day in the morning slot is that day's breakfast."""
+    return index == 0 and slot is TimeSlot.MORNING and place.category == "restaurant"
+
+
 def group_price(place: Place, travelers: int) -> Decimal:
     """Price of one restaurant or attraction visit for the whole group."""
     return _money(place.estimated_price_max * travelers)
@@ -298,10 +303,15 @@ def calculate_cost(
         average = sum((p.estimated_price_max for p in pool), Decimal(0)) / len(pool)
         cheapest = min(p.estimated_price_max for p in (city_restaurants or pool))
         unplanned = max(meals_per_day - day.skipped_meals - len(restaurants), 0)
-        breakfast_included = plan.nights > 0 and unplanned > 0
+        has_breakfast = any(
+            is_breakfast_stop(index, place, item.time_slot)
+            for index, (place, item) in enumerate(zip(stops, day.ordered_items, strict=True))
+        )
+        breakfast_missing = unplanned > 0 and not has_breakfast
+        breakfast_included = plan.nights > 0 and breakfast_missing
         other_meals = unplanned - breakfast_included
-        breakfast = Decimal(0) if plan.nights > 0 or not unplanned else cheapest * travelers
-        later_meals = max(unplanned - 1, 0)
+        breakfast = cheapest * travelers if breakfast_missing and plan.nights == 0 else Decimal(0)
+        later_meals = unplanned - breakfast_missing
         other_meals_amount = _money(breakfast + average * travelers * later_meals)
         meals = sum((group_price(p, travelers) for p in restaurants), other_meals_amount)
         visits = [
@@ -345,7 +355,7 @@ def calculate_cost(
             description=cost_text(
                 "meals", meals=meals_per_day, days=len(plan.days), travelers=travelers
             )
-            + (cost_text("breakfast") if plan.nights else ""),
+            + (cost_text("breakfast") if any(d.breakfast_included for d in days) else ""),
             amount=_money(meals_total),
         )
     )

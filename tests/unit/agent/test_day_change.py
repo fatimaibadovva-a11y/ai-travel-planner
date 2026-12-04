@@ -80,6 +80,25 @@ def test_removing_lunch_changes_only_that_item_and_lowers_the_total() -> None:
     assert "nahara hazırlıq" not in after["final_answer"]  # no free time for a removed lunch
 
 
+def test_removing_the_breakfast_restaurant_keeps_the_lunch_paid() -> None:
+    day2 = items((6, "morning"), (13, "afternoon"), (14, "afternoon"), (8, "evening"))
+    day1 = items((11, "morning"), (5, "afternoon"), (12, "afternoon"), (7, "evening"))
+    llm = planning_llm(plans=[two_days(day1, day2)])
+    graph = build_graph(llm, InMemorySaver(), today=lambda: TODAY)
+    before = graph.invoke({"request_text": "2 günlük Bakı səfəri"}, graph_config("t1"))
+    assert not before["cost"]["days"][1]["breakfast_included"]  # breakfast is the restaurant
+
+    say(llm, graph, "2-ci gün səhər yeməyini sil", update_day_number=2, update_action="remove",
+        target_slot="breakfast")  # fmt: skip
+    after = approve(graph)
+
+    shown = after["cost"]["days"][1]
+    assert 6 not in ids(after, 2)
+    assert TripPlan.model_validate(after["plan"]).days[1].skipped_meals == 0
+    assert shown["breakfast_included"] and shown["other_meals"] == 1  # breakfast at the hotel
+    assert Decimal(shown["other_meals_amount"]) > 0  # the lunch is still counted
+
+
 def test_replacing_dinner_changes_only_the_dinner() -> None:
     llm, graph, before = plan_first()
     llm.structured["ReplacementChoice"] = [{"place_ids": [9]}]  # Pizza Hut
