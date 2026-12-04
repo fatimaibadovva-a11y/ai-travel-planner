@@ -67,6 +67,10 @@ were rerun; the table keeps the full runs. The Claude one (the booking check mis
 injection) is not fixed. Qwen's average latency includes one case of 645 s. After these runs the meal rule was
 corrected (a day that starts at a restaurant no longer also gets a free breakfast); the eval was not rerun.
 
+Two more cases make one service unreachable (Open-Meteo, then OSRM). With GPT-6 Luna both passed: a plan is still
+made, no weather is invented, and straight-line distances are labelled approximate. See the
+[evaluation report](docs/evaluation_report.md#api-failure).
+
 Full metrics (tool selection, parameters, steps, latency, cost, AZ vs EN, every failed case):
 [docs/evaluation_report.md](docs/evaluation_report.md). What failed in v1 and how v2 fixed it:
 [docs/prompt_changelog.md](docs/prompt_changelog.md).
@@ -112,7 +116,7 @@ These are the same keys as in `.env.example`. Never commit `.env` (it is in `.gi
 streamlit run app.py                                              # the chat app, http://localhost:8501
 pytest -q                                                         # tests, no network
 pytest -q -m live                                                 # live API smoke tests
-python eval/run_eval.py --model MODEL_CLAUDE --prompt-version v2  # evaluation (26 cases)
+python eval/run_eval.py --model MODEL_CLAUDE --prompt-version v2  # evaluation (26 cases + 2 API failure)
 python eval/run_eval.py --model MODEL_OPEN --cases 1-10           # a subset
 python eval/report.py                                             # docs/evaluation_report.md + chart
 ```
