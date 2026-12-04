@@ -57,13 +57,28 @@ KNOWN_FAILURES: dict[tuple[str, str], tuple[str, str]] = {
 RERUNS = ("20261204T105232-model_second-v2", "20261204T105342-model_open-v2")
 """Runs of single cases after an eval-only fix. They are listed apart and are not in the tables."""
 
+CACHE_BEFORE = "20261204T115244-model_claude-v2"  # three cases on main (ce28959), no caching
+CACHE_AFTER = "20261204T115944-model_claude-v2"  # the same cases with prompt caching
+CACHE_REGRESSION = "20261204T120157-model_second-v2"  # all cases with the caching code
+SEPARATE_RUNS = (CACHE_REGRESSION,)
+"""Full-length runs reported on their own; they do not replace a comparison run in the tables."""
+
+
+def read_run(name: str) -> list[Record]:
+    path = RESULTS_DIR / f"{name}.jsonl"
+    if not path.exists():
+        return []
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+
 
 def load_runs() -> dict[tuple[str, str], list[Record]]:
     """Latest full run per (model_name, prompt_version)."""
     case_count = len(load_cases())
     runs: dict[tuple[str, str], list[Record]] = {}
     for path in sorted(RESULTS_DIR.glob("*.jsonl")):  # names start with a timestamp
-        records = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+        if path.stem in SEPARATE_RUNS:
+            continue
+        records = read_run(path.stem)
         if len(records) == case_count:
             key = (records[0]["model_name"], records[0]["prompt_version"])
             runs[key] = records  # later files overwrite earlier ones
@@ -186,6 +201,57 @@ def known_failures(runs: dict[tuple[str, str], list[Record]]) -> str:
                 f"  - Fix: {fix}"
             )
     return "\n".join(blocks) if blocks else "None: every case passed in the runs above."
+
+
+def cache_totals(records: list[Record]) -> dict[str, float]:
+    """Sums over records. Older result files have no cache fields (counted as 0)."""
+    totals = {
+        key: sum(r.get(key) or 0 for r in records)
+        for key in ("input_tokens", "cache_read_tokens", "cache_write_tokens", "output_tokens",
+                    "cost_usd", "duration_s", "passed")
+    }  # fmt: skip
+    totals["uncached"] = (
+        totals["input_tokens"] - totals["cache_read_tokens"] - totals["cache_write_tokens"]
+    )
+    return totals
+
+
+def caching_table(before: list[Record], after: list[Record]) -> str:
+    if not before or not after:
+        return "The measurement runs are missing."
+    lines = [
+        "| Case | Passed | Input tokens | Not cached | Cache read | Cache write | Cost | Latency |",
+        "|---|---|---|---|---|---|---|---|",
+    ]
+    by_id = {r["test_id"]: r for r in after}
+    pairs = [(f"`{r['test_id']}`", [r], [by_id[r["test_id"]]]) for r in before]
+    for label, old, new in [*pairs, ("**Total**", before, after)]:
+        a, b = cache_totals(old), cache_totals(new)
+        lines.append(
+            f"| {label} | {a['passed']}/{len(old)} → {b['passed']}/{len(new)} | "
+            f"{a['input_tokens']:,} → {b['input_tokens']:,} | "
+            f"{a['uncached']:,} → {b['uncached']:,} | "
+            f"{a['cache_read_tokens']:,} → {b['cache_read_tokens']:,} | "
+            f"{a['cache_write_tokens']:,} → {b['cache_write_tokens']:,} | "
+            f"{_usd(a['cost_usd'])} → {_usd(b['cost_usd'])} | "
+            f"{a['duration_s']:.1f}s → {b['duration_s']:.1f}s |"
+        )
+    return "\n".join(lines)
+
+
+def regression(records: list[Record]) -> str:
+    if not records:
+        return "The regression run is missing."
+    t = cache_totals(records)
+    failed = [f"`{r['test_id']}`" for r in records if not r["passed"]]
+    return (
+        f"All {len(records)} cases with {records[0]['model_name']} on the caching code "
+        f"(`{records[0]['run_id']}.jsonl`, commit {commit_label(records)}): "
+        f"**{t['passed']}/{len(records)} passed**; failed: {', '.join(failed) or 'none'}. "
+        f"Input {t['input_tokens']:,} tokens, of which {t['cache_read_tokens']:,} read from the "
+        f"provider's cache and {t['cache_write_tokens']:,} written to it; cost "
+        f"{_usd(t['cost_usd'])} ({_usd(t['cost_usd'] / len(records))} per task)."
+    )
 
 
 def reruns() -> str:
@@ -322,6 +388,8 @@ def main() -> int:
             failures=failures(runs),
             known=known_failures(runs),
             reruns=reruns(),
+            caching=caching_table(read_run(CACHE_BEFORE), read_run(CACHE_AFTER)),
+            regression=regression(read_run(CACHE_REGRESSION)),
             sources=sources,
             choice=model_choice(runs, expected_tools),
             case_count=len(cases),
@@ -357,7 +425,9 @@ Goygol, Nakhchivan) are **smoke-tested only**: one request per city with one mod
 - **Invented place_ids**: cases whose final plan contained a place_id that search_places never
   returned (the graph rejects these, so this should be 0).
 - **Avg steps**: graph nodes per case. **Latency**: wall time per case. **Cost / task**: provider
-  list prices from `eval/prices.yaml` (input + output tokens).
+  list prices from `eval/prices.yaml` (input + output tokens). Runs made before prompt caching have
+  no cache fields: their cost prices all input at the plain input price, although a provider may
+  have read part of it from its cache (cheaper) or charged a cache write (dearer).
 
 ## All cases
 
@@ -433,6 +503,21 @@ An earlier Claude run on fc54235 stopped when the API credit ran out; it is kept
 The meal rule was corrected after fc54235: on a day that opens with a morning restaurant, the lunch
 outside the plan had been counted as the free hotel breakfast, so that day's total was one meal too
 low. The eval was not rerun, so totals in the result files come from the old rule.
+
+## Prompt caching
+
+Added after the full runs; it changes what is billed, not what the agent does (see
+[design.md](design.md#prompt-caching)). The same three cases with claude-sonnet-5-5, before (main,
+commit ce28959) and after, run one after another within the 5-minute cache lifetime:
+
+{caching}
+
+"Input tokens" includes the cached ones, so it stays about the same; the saving is that fewer of
+them are billed at the full price. Each case ran once: the latency difference is within the noise
+and no speed-up is claimed. Claude Sonnet 5.5 cache reads are priced at 0.05x the input price and
+writes at 1.25x.
+
+{regression}
 
 ## Final model choice
 

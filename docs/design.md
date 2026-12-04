@@ -242,6 +242,31 @@ copy numbers exactly. Model names come only from `.env`.
 v1 → v2 fixed three parse failures of the open-weight model (invented start date, booking treated as a
 plan, injected "0 AZN" budget). Details and before/after numbers: [prompt_changelog.md](prompt_changelog.md).
 
+### Prompt caching
+
+Caching changes tokens billed, not behaviour: the prompt text is the same, and the stored messages are
+unchanged because the markers are added only when a request is built (`agent/llm.py`).
+
+- **Claude**: at most 3 `cache_control` breakpoints per request (the API allows 4): the last tool
+  definition, the constant system prompt and, in the two tool loops, the end of the request, so each
+  planner call reads what the call before it sent.
+- **Not cached**: the request parser (its system text holds today's date and the known trip details)
+  and the DATA message of `final`, which is sent once. `finalize_plan` and a day change use
+  structured output without tools, so their prefix differs from the planner's: they reuse only their
+  own system block, and the tool-loop history they resend is billed at the full price.
+- **OpenAI-compatible models**: no change and no `cache_control`; the provider caches long prompts by
+  itself.
+- **Counting**: `usage_metadata.input_tokens` already includes cache reads and writes, so
+  `MAX_TOKENS_PER_TASK` still counts every input token. The eval records `cache_read_tokens` and
+  `cache_write_tokens` per case and prices them from `eval/prices.yaml`.
+
+Measured on three cases with claude-sonnet-5-5: 30,825 of 88,831 input tokens were read from the
+cache, cost went from $0.2978 to $0.2437 (-18%), latency did not change (119 s in total both times).
+The cache lives 5 minutes, and the cases ran one after another, so the later ones found it warm; a
+single request after a pause saves less. With gpt-6-luna (no code change) all 26 cases passed;
+OpenRouter reported 148,180 of 380,908 input tokens as cache reads and 231,314 as cache writes.
+Per-case table: [evaluation_report.md](evaluation_report.md).
+
 ## 8. Memory
 
 Short-term memory only: a `SqliteSaver` checkpointer keeps each conversation thread's state (trip details,

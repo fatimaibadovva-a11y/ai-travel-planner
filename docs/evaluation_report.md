@@ -21,7 +21,9 @@ Goygol, Nakhchivan) are **smoke-tested only**: one request per city with one mod
 - **Invented place_ids**: cases whose final plan contained a place_id that search_places never
   returned (the graph rejects these, so this should be 0).
 - **Avg steps**: graph nodes per case. **Latency**: wall time per case. **Cost / task**: provider
-  list prices from `eval/prices.yaml` (input + output tokens).
+  list prices from `eval/prices.yaml` (input + output tokens). Runs made before prompt caching have
+  no cache fields: their cost prices all input at the plain input price, although a provider may
+  have read part of it from its cache (cheaper) or charged a cache write (dearer).
 
 ## All cases
 
@@ -146,6 +148,26 @@ An earlier Claude run on fc54235 stopped when the API credit ran out; it is kept
 The meal rule was corrected after fc54235: on a day that opens with a morning restaurant, the lunch
 outside the plan had been counted as the free hotel breakfast, so that day's total was one meal too
 low. The eval was not rerun, so totals in the result files come from the old rule.
+
+## Prompt caching
+
+Added after the full runs; it changes what is billed, not what the agent does (see
+[design.md](design.md#prompt-caching)). The same three cases with claude-sonnet-5-5, before (main,
+commit ce28959) and after, run one after another within the 5-minute cache lifetime:
+
+| Case | Passed | Input tokens | Not cached | Cache read | Cache write | Cost | Latency |
+|---|---|---|---|---|---|---|---|
+| `simple_az_gabala` | 1/1 → 1/1 | 24,197 → 24,841 | 24,197 → 10,586 | 0 → 6,743 | 0 → 7,512 | $0.0791 → $0.0698 | 31.4s → 28.0s |
+| `multi_az_baku_museums` | 1/1 → 1/1 | 34,892 → 34,518 | 34,892 → 17,108 | 0 → 13,200 | 0 → 4,210 | $0.1276 → $0.1036 | 49.9s → 48.9s |
+| `daychange_az_baku_approve` | 1/1 → 1/1 | 29,460 → 29,472 | 29,460 → 14,105 | 0 → 10,882 | 0 → 4,485 | $0.0911 → $0.0703 | 38.1s → 42.4s |
+| **Total** | 3/3 → 3/3 | 88,549 → 88,831 | 88,549 → 41,799 | 0 → 30,825 | 0 → 16,207 | $0.2978 → $0.2437 | 119.4s → 119.3s |
+
+"Input tokens" includes the cached ones, so it stays about the same; the saving is that fewer of
+them are billed at the full price. Each case ran once: the latency difference is within the noise
+and no speed-up is claimed. Claude Sonnet 5.5 cache reads are priced at 0.05x the input price and
+writes at 1.25x.
+
+All 26 cases with openai/gpt-6-luna on the caching code (`20261204T120157-model_second-v2.jsonl`, commit 4582a8f): **26/26 passed**; failed: none. Input 380,908 tokens, of which 148,180 read from the provider's cache and 231,314 written to it; cost $0.0569 ($0.0022 per task).
 
 ## Final model choice
 
