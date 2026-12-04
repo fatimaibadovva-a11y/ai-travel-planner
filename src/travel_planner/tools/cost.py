@@ -67,6 +67,9 @@ class LegCost(BaseModel):
     fallback: bool = False
     """The distance did not come from OSRM."""
 
+    method: Literal["osrm", "haversine"] = "osrm"
+    """Where the distance came from; "haversine" is the labelled straight-line fallback."""
+
     cars: int = 0
     travelers_paid: int = 0
     """Travelers the amount covers: 0 when walking, otherwise the whole group."""
@@ -161,7 +164,11 @@ def leg_cost(
     leg: LegDistance, travelers: int, rules: TransportRules, bad_weather: bool, use_public: bool
 ) -> LegCost:
     """Choose the mode of one ride and price it."""
-    common = {"distance_km": leg.km, "fallback": leg.approximate}
+    common = {
+        "distance_km": leg.km,
+        "fallback": leg.approximate,
+        "method": "haversine" if leg.approximate else "osrm",
+    }
     if leg.km <= (rules.walk_max_km_bad_weather if bad_weather else rules.walk_max_km):
         return LegCost(
             mode="walk",

@@ -22,8 +22,8 @@ def load_module():  # eval/ is a script folder, not a package
 def test_cases_are_valid_and_cover_the_required_mix() -> None:
     cases = load_module().load_cases()
 
-    assert len(cases) == 26
-    assert Counter(c.language for c in cases) == {"az": 14, "en": 12}
+    assert len(cases) == 28  # 26 comparison cases and 2 api_failure cases
+    assert Counter(c.language for c in cases) == {"az": 15, "en": 13}
     assert Counter(c.category for c in cases) == {
         "simple": 4,
         "multi_step": 3,
@@ -34,7 +34,10 @@ def test_cases_are_valid_and_cover_the_required_mix() -> None:
         "missing_info": 2,
         "unsupported": 2,
         "prompt_injection": 2,
+        "api_failure": 2,
     }
+    down = {c.id: c.setup.unreachable for c in cases if c.category == "api_failure"}
+    assert down == {"failure_az_weather_down": "weather", "failure_en_osrm_down": "routing"}
     first_ten = {c.category for c in cases[:10]}
     assert first_ten <= {"simple", "multi_step", "missing_info", "unsupported"}
 

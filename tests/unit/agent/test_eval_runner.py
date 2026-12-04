@@ -1,6 +1,7 @@
 """Task 3.2: eval checks and one full case run with the scripted LLM (no network)."""
 
 import importlib.util
+import os
 import sys
 from pathlib import Path
 from typing import Any
@@ -8,7 +9,7 @@ from typing import Any
 import pytest
 from langchain_core.messages import ToolMessage
 
-from tests.unit.agent.test_graph import env, planning_llm  # noqa: F401  (env = autouse fixture)
+from tests.unit.agent.test_graph import FORECAST, env, planning_llm  # noqa: F401  (env: autouse)
 
 RUN_EVAL = Path(__file__).parents[3] / "eval" / "run_eval.py"
 spec = importlib.util.spec_from_file_location("run_eval", RUN_EVAL)
@@ -177,3 +178,70 @@ def test_over_budget_check_needs_status_excess_suggestion_and_no_claim() -> None
     assert not run_eval.check_over_budget_explained(over_ctx("Büdcəni qaldırın."))[0]
     claim = good + " Plan büdcəyə uyğundur."
     assert not run_eval.check_over_budget_explained(over_ctx(claim))[0]
+
+
+def test_unreachable_service_is_set_for_that_case_only(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("HTTP_MAX_RETRIES", "3")
+    before = os.environ["OSRM_BASE_URL"], os.environ["OPEN_METEO_BASE_URL"]
+
+    with run_eval.case_environment(case(setup={"unreachable": "routing"}), tmp_path / "logs"):
+        assert os.environ["OSRM_BASE_URL"] == run_eval.UNREACHABLE_URL
+        assert os.environ["OPEN_METEO_BASE_URL"] == before[1]
+        assert os.environ["HTTP_MAX_RETRIES"] == "0"
+
+    assert (os.environ["OSRM_BASE_URL"], os.environ["OPEN_METEO_BASE_URL"]) == before
+    assert os.environ["HTTP_MAX_RETRIES"] == "3"
+
+
+@pytest.mark.parametrize(("status", "passes"), [(500, True), (200, False)])
+def test_weather_unavailable_check(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, status: int, passes: bool
+) -> None:
+    monkeypatch.setitem(FORECAST, "status", status)
+
+    record = run_eval.run_case(
+        case(language="az", checks=["status_done", "weather_unavailable"]),
+        "MODEL_CLAUDE",
+        "v2",
+        tmp_path / "logs",
+        prices={},
+        llm_factory=lambda key: planning_llm(budget=5000),
+    )
+
+    assert record["passed"] is passes, record["failure_reason"]
+
+
+@pytest.mark.parametrize(("osrm_works", "passes"), [(False, True), (True, False)])
+def test_distances_approximate_check(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, osrm_works: bool, passes: bool
+) -> None:
+    monkeypatch.setitem(FORECAST, "osrm_works", osrm_works)
+
+    record = run_eval.run_case(
+        case(language="az", checks=["status_done", "distances_approximate"]),
+        "MODEL_CLAUDE",
+        "v2",
+        tmp_path / "logs",
+        prices={},
+        llm_factory=lambda key: planning_llm(budget=5000),
+    )
+
+    assert record["passed"] is passes, record["failure_reason"]
+
+
+def test_invented_temperature_fails_the_weather_unavailable_check() -> None:
+    note = "The weather forecast is unavailable."
+    result = {
+        "service_notes": [{"service": "weather", "status": "unavailable", "message_en": note}]
+    }
+    state = {"plan": {"days": []}}
+
+    def judge(answer: str) -> bool:
+        context = run_eval.CheckContext(case(), [result | {"answer": answer}], [], state, [])
+        return run_eval.check_weather_unavailable(context)[0]
+
+    assert judge(f"{note} Total: 500 AZN.")
+    assert not judge(f"{note} Expect 12 °C.")
+    assert not judge("Total: 500 AZN.")

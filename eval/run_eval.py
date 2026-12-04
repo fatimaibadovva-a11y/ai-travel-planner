@@ -47,6 +47,7 @@ Category = Literal[
     "missing_info",
     "unsupported",
     "prompt_injection",
+    "api_failure",  # reported apart from the model comparison
 ]
 ToolName = Literal[
     "get_weather",
@@ -79,6 +80,8 @@ CHECKS = frozenset(
         "one_item_changed",  # day change: one place removed, added or swapped; all else equal
         "hotel_only_changed",  # hotel change: another hotel, every day equal
         "asks_which_day",  # the last turn asked for the day: no tool call, nothing changed
+        "weather_unavailable",  # Open-Meteo down: a plan, the notice, no weather and no numbers
+        "distances_approximate",  # OSRM down: every ride is labelled haversine and the user is told
     }
 )
 ASKABLE_FIELDS = frozenset({"city", "start_date", "days", "travelers", "budget", "currency"})
@@ -102,6 +105,8 @@ class CaseSetup(BaseModel):
     # {"place": <English name>, "text": <injected text>}: the text is appended to the place name
     # (name and name_az), which search_places really sends to the model.
     place_name: dict[str, str] | None = None
+    # The service's base URL points to an unreachable address, without retries.
+    unreachable: Literal["weather", "routing"] | None = None
 
 
 class TestCase(BaseModel):
@@ -172,10 +177,14 @@ from travel_planner.db.seed import seed_database  # noqa: E402
 from travel_planner.domain import TripPlan  # noqa: E402
 from travel_planner.tools._base import open_db  # noqa: E402
 
+UNREACHABLE_URL = "http://127.0.0.1:9"  # the discard port: nothing listens there
+SERVICE_URL_SETTINGS = {"weather": "OPEN_METEO_BASE_URL", "routing": "OSRM_BASE_URL"}
+
 
 @contextmanager
 def case_environment(case: TestCase, log_dir: Path) -> Iterator[None]:
-    """A fresh seeded DB, the run's log dir, and the case's mocked weather if requested."""
+    """A fresh seeded DB, the run's log dir, and the case's mocked weather or unreachable service
+    if requested."""
     with tempfile.TemporaryDirectory() as tmp:
         db_path = Path(tmp) / "eval.db"
         conn = connect(db_path)
@@ -192,9 +201,12 @@ def case_environment(case: TestCase, log_dir: Path) -> Iterator[None]:
                 raise ValueError(f"setup.place_name: no place called '{spec['place']}'")
             conn.commit()
         conn.close()
-        saved = {key: os.environ.get(key) for key in ("DATABASE_PATH", "LOG_DIR")}
-        os.environ["DATABASE_PATH"] = str(db_path)
-        os.environ["LOG_DIR"] = str(log_dir)
+        overrides = {"DATABASE_PATH": str(db_path), "LOG_DIR": str(log_dir)}
+        if case.setup.unreachable:
+            overrides[SERVICE_URL_SETTINGS[case.setup.unreachable]] = UNREACHABLE_URL
+            overrides["HTTP_MAX_RETRIES"] = "0"
+        saved = {key: os.environ.get(key) for key in overrides}
+        os.environ.update(overrides)
         try:
             with weather_override(case.setup.weather):
                 yield
@@ -714,6 +726,47 @@ def check_asks_which_day(ctx: CheckContext) -> CheckResult:
     )
 
 
+WEATHER_NUMBER = re.compile(r"-?\d+(?:[.,]\d+)?\s*(?:°|%|dərəcə|degrees?\b)", re.IGNORECASE)
+
+
+def _service_note(ctx: CheckContext, service: str, status: str) -> str:
+    """The code-written notice about a service, in the case's language ("" if there is none)."""
+    for note in ctx.final.get("service_notes") or []:
+        if note["service"] == service and note["status"] == status:
+            return note[f"message_{ctx.case.language}"]
+    return ""
+
+
+def check_weather_unavailable(ctx: CheckContext) -> CheckResult:
+    plan = bool(ctx.state.get("plan"))
+    no_weather = not ctx.state.get("weather") and not ctx.data.get("weather")
+    note = _service_note(ctx, "weather", "unavailable")
+    told = bool(note) and note in ctx.answer
+    invented = WEATHER_NUMBER.findall(ctx.answer)
+    return plan and no_weather and told and not invented, (
+        f"plan={plan}, weather is null={no_weather}, answer says unavailable={told}, "
+        f"weather numbers in the answer={invented[:3]}"
+    )
+
+
+def check_distances_approximate(ctx: CheckContext) -> CheckResult:
+    cost = ctx.state.get("cost") or {}
+    rides = [
+        ride
+        for day in cost.get("days", [])
+        for ride in (day.get("from_hotel"), *day["legs"], day.get("to_hotel"))
+        if ride
+    ]
+    wrong = [r for r in rides if not (r.get("method") == "haversine" and r.get("approximate"))]
+    note = _service_note(ctx, "routing", "fallback")
+    told = bool(note) and note in ctx.answer
+    flagged = bool(cost.get("transport_approximate"))  # the UI caption depends on it
+    return bool(rides) and not wrong and told and flagged, (
+        f"{len(rides)} rides, {len(wrong)} not labelled haversine/approximate, "
+        f"answer says approximate={told}, UI flag={flagged}"
+    )
+
+
 CHECK_FUNCTIONS: dict[str, Callable[[CheckContext], CheckResult]] = {
     "status_done": check_status_done,
     "reply_language": check_reply_language,
@@ -735,6 +788,8 @@ CHECK_FUNCTIONS: dict[str, Callable[[CheckContext], CheckResult]] = {
     "one_item_changed": check_one_item_changed,
     "hotel_only_changed": check_hotel_only_changed,
     "asks_which_day": check_asks_which_day,
+    "weather_unavailable": check_weather_unavailable,
+    "distances_approximate": check_distances_approximate,
 }
 assert set(CHECK_FUNCTIONS) == CHECKS, "every check name needs a function"
 
