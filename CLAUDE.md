@@ -45,7 +45,6 @@ data/seed/places.json
 eval/test_cases.yaml  eval/run_eval.py  eval/report.py  eval/results/
 docs/design.md  docs/evaluation_report.md  docs/prompt_changelog.md  docs/PROGRESS.md
 ```
-`providers/` and `services/` are empty and not used in this version. Do not add code there.
 
 ## 5. Rules (the reviewer checks these)
 

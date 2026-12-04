@@ -26,6 +26,18 @@ LLM_TOOLS = {"get_weather", "search_places", "distance"}
 
 Record = dict[str, Any]
 
+# Root cause and planned fix of failures we have analysed, by (case id, failed check).
+# A failure that is not listed is reported as "not analysed yet".
+KNOWN_FAILURES: dict[tuple[str, str], tuple[str, str]] = {
+    ("simple_az_gabala", "mentions_estimates"): (
+        "The sentence about estimated prices is written by the LLM. Qwen wrote "
+        '"Bütün qiymətlər nümunə təşkil edir" ("all prices are examples"), which does not say '
+        "estimate; the rest of the plan, costs and budget were correct.",
+        "Code adds the fixed estimates sentence (AZ/EN) to every plan answer, as the token-limit "
+        "fallback answer already does, so it no longer depends on the model.",
+    ),
+}
+
 
 def load_runs() -> dict[tuple[str, str], list[Record]]:
     """Latest full run per (model_name, prompt_version)."""
@@ -130,6 +142,28 @@ def failures(runs: dict[tuple[str, str], list[Record]]) -> str:
                     f"| {model} · {prompt} | `{r['test_id']}` | {r['language']} | {reason} |"
                 )
     return "\n".join(lines) if count else "No failed cases in the runs above."
+
+
+def known_failures(runs: dict[tuple[str, str], list[Record]]) -> str:
+    """Every failed case with what happened, the root cause and the planned fix."""
+    blocks = []
+    for (model, prompt), records in sorted(runs.items()):
+        for r in records:
+            if r["passed"]:
+                continue
+            failed = [name for name, ok in r["checks"].items() if not ok]
+            reasons = (r["failure_reason"] or "").split("; ")
+            for name in failed or ["unknown"]:
+                cause, fix = KNOWN_FAILURES.get(
+                    (r["test_id"], name), ("Not analysed yet.", "Not decided yet.")
+                )
+                what = next((x for x in reasons if x.startswith(f"{name}:")), r["failure_reason"])
+                blocks.append(
+                    f"- **`{r['test_id']}`** ({r['language']}, {model} · {prompt}, check "
+                    f"`{name}`)\n  - What happened: {what}\n  - Root cause: {cause}\n"
+                    f"  - Planned fix: {fix}"
+                )
+    return "\n".join(blocks) if blocks else "None: every case passed in the runs above."
 
 
 def chart(rows: list[tuple[str, dict[str, Any]]]) -> None:
@@ -242,6 +276,7 @@ def main() -> int:
             en=table(by_language["en"]),
             categories="\n".join(category_lines),
             failures=failures(runs),
+            known=known_failures(runs),
             sources=sources,
             choice=model_choice(runs, expected_tools),
             case_count=len(cases),
@@ -299,6 +334,29 @@ Goygol, Nakhchivan) are **smoke-tested only**: one request per city with one mod
 The full answer, tool calls and per-check results of every case are in the JSONL files. Failures
 that came from bugs in our code (found by earlier runs and fixed) and the prompt v1 → v2 change are
 explained in [prompt_changelog.md](prompt_changelog.md).
+
+## Known failure cases
+
+{known}
+
+## Fixed before the final run
+
+The previous full run (commit 550dd12, 2026-12-03, prompt v2) gave claude-sonnet-5-5 22/22,
+gpt-6-luna 22/22 and qwen3-235b **18/22**. All four Qwen failures came from the agent code, not
+the prompt. Two cases (`multi_az_baku_museums`, `tight_en_baku_luxury`) hit the token limit:
+the planner made 6-12 `distance` calls and used 62-68k tokens, although code measures every
+distance itself. **R10** removed `distance` from the planner's tools (it stays in the MCP server
+and the tool schemas). **R11**: if the token limit is reached after the cost and budget check,
+`final` now writes the answer in code (hotel, places per day, total, verdict, estimates note, a
+line that the text was shortened) instead of stopping with no plan. Two day-change cases
+(`daychange_az_baku_approve`, `daychange_en_sheki_approve`) failed because the model picked
+places from other days twice ("place_ids [34] appear more than once in the trip"). **R12**
+removes the other days' places from the candidates in code before the prompt is built, and a
+failed day change is shown to the user as a warning. On the frozen commit (d40ec20) Qwen
+passed all four of these cases, with 0 `distance` calls and 16-18k input tokens: **18/22 →
+21/22**; Claude and Luna stayed at 22/22. The one remaining Qwen failure is a different case
+(see above). No run reached the token limit, so the R11 answer was not needed; unit tests
+cover it.
 
 ## Final model choice
 

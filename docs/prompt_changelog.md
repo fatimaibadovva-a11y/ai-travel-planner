@@ -6,6 +6,9 @@ into structured trip fields in `parse_request`). Select one with `--prompt-versi
 `eval/run_eval.py` or `prompt_version` in `build_graph()`.
 
 The v1 and v2 numbers below come from `eval/results/archive/*.jsonl` (22 cases in `eval/test_cases.yaml`, 11 AZ + 11 EN).
+**These runs are from older code (2026-12-01/02)**, before the later agent fixes; they compare the two prompts on the
+same code, but they are not the final numbers. The final numbers are in
+[evaluation_report.md](evaluation_report.md) and in "v2 on the final code" below.
 
 ---
 
@@ -72,6 +75,20 @@ Runs: `eval/results/archive/20261201T194854-model_open-v1.jsonl`, `20261202T1428
 `20261202T144305-model_second-v2.jsonl`, `20261202T142934-model_claude-v2.jsonl`.
 An earlier v2 attempt on the OpenRouter models hit HTTP 402 (no credits) and is kept, not counted, in
 `eval/results/invalid/`.
+
+### v2 on the final code (2026-12-04)
+
+Full run, all 22 cases, prompt v2, on the frozen commit `eval-freeze-2026-12-04` (d40ec20):
+
+| Model | Passed | AZ | EN | Cost per task |
+|-------|--------|----|----|---------------|
+| gpt-6-luna (`MODEL_SECOND`) | **22/22** | 11/11 | 11/11 | $0.0027 |
+| claude-sonnet-5-5 (`MODEL_CLAUDE`) | **22/22** | 11/11 | 11/11 | $0.0827 |
+| qwen3-235b (`MODEL_OPEN`) | **21/22** | 10/11 | 11/11 | $0.0030 |
+
+The three v1 parse failures stay fixed on every model. Qwen's one failure (`simple_az_gabala`) is not a parsing
+problem: its answer called the prices "nümunə" (examples) instead of estimates; see "Known failure cases" in the
+report.
 
 ---
 

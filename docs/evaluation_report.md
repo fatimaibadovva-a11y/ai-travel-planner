@@ -70,6 +70,32 @@ The full answer, tool calls and per-check results of every case are in the JSONL
 that came from bugs in our code (found by earlier runs and fixed) and the prompt v1 → v2 change are
 explained in [prompt_changelog.md](prompt_changelog.md).
 
+## Known failure cases
+
+- **`simple_az_gabala`** (az, qwen/qwen3-235b-a22b-2507 · v2, check `mentions_estimates`)
+  - What happened: mentions_estimates: answer does not say prices are estimates
+  - Root cause: The sentence about estimated prices is written by the LLM. Qwen wrote "Bütün qiymətlər nümunə təşkil edir" ("all prices are examples"), which does not say estimate; the rest of the plan, costs and budget were correct.
+  - Planned fix: Code adds the fixed estimates sentence (AZ/EN) to every plan answer, as the token-limit fallback answer already does, so it no longer depends on the model.
+
+## Fixed before the final run
+
+The previous full run (commit 550dd12, 2026-12-03, prompt v2) gave claude-sonnet-5-5 22/22,
+gpt-6-luna 22/22 and qwen3-235b **18/22**. All four Qwen failures came from the agent code, not
+the prompt. Two cases (`multi_az_baku_museums`, `tight_en_baku_luxury`) hit the token limit:
+the planner made 6-12 `distance` calls and used 62-68k tokens, although code measures every
+distance itself. **R10** removed `distance` from the planner's tools (it stays in the MCP server
+and the tool schemas). **R11**: if the token limit is reached after the cost and budget check,
+`final` now writes the answer in code (hotel, places per day, total, verdict, estimates note, a
+line that the text was shortened) instead of stopping with no plan. Two day-change cases
+(`daychange_az_baku_approve`, `daychange_en_sheki_approve`) failed because the model picked
+places from other days twice ("place_ids [34] appear more than once in the trip"). **R12**
+removes the other days' places from the candidates in code before the prompt is built, and a
+failed day change is shown to the user as a warning. On the frozen commit (d40ec20) Qwen
+passed all four of these cases, with 0 `distance` calls and 16-18k input tokens: **18/22 →
+21/22**; Claude and Luna stayed at 22/22. The one remaining Qwen failure is a different case
+(see above). No run reached the token limit, so the R11 answer was not needed; unit tests
+cover it.
+
 ## Final model choice
 
 Ranking on prompt v2 (success, then cost per task, then latency):

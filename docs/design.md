@@ -109,10 +109,10 @@ graph TD;
 | `improve_plan` | Swaps outdoor attractions on bad-weather days for unused indoor ones (`search_places`); warns if none is left. Then orders the stops between meals by nearest neighbour (haversine, also after each fixer round and for a changed day) | no |
 | `compute` | Budget role: `estimate_cost` + `validate_budget` | no |
 | `fixer` | Evaluator/optimiser (`agent/fixing.py`): cheaper transport, then the swaps of hotel, restaurants and attractions that save most (price + rides), each checked with the real cost; stops when the plan fits; max 3 rounds | no (deterministic) |
-| `update_day` → `approve` | Proposes a new day, then pauses with `interrupt()` until the user approves or rejects | yes, structured output |
+| `update_day` → `approve` | Proposes a new day from candidates that code has already cleared of other days' places (fewer than 2 left → a clear error, no LLM call), then pauses with `interrupt()` until the user approves or rejects. A failed change is returned as `day_change_error` (AZ/EN) and shown as a warning | yes, structured output |
 | `answer_question` ⇄ `question_tools` | Answers questions about cities, places, weather and advice: a ReAct loop with read-only tools (`list_cities`, `search_places`, `get_weather`), max 4 calls; no plan, no cost tool | yes |
-| `final` | Writes the answer in the user's language from structured data only | yes |
-| `limit_reached` | Safe stop when the tool-call or token limit is hit | no |
+| `final` | Writes the answer in the user's language from structured data only. If the token limit is reached after the cost and budget check, it writes a deterministic answer in code instead (hotel, places per day, total, verdict, budget note, estimates note, "shortened because of the token limit"; no LLM call) | yes (no, in the fallback) |
+| `limit_reached` | Safe stop when the tool-call or token limit is hit and there is no usable plan | no |
 
 ### Router: plan graph and question loop
 
