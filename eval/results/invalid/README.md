@@ -12,3 +12,6 @@ read this folder.
   12 cases hit 402.
 - `20261203T083607-model_claude-v2.jsonl`: Claude, prompt v2, 3 cases for the day schedule: 2 finished (2/2
   passed), the day-change case hit the Anthropic error "credit balance is too low".
+- `20261204T102435-model_claude-v2.jsonl`: Claude, prompt v2, commit fc54235, 26 cases: the Anthropic credit ran out
+  during the run. 16 cases finished before it (15 passed; `weather_az_gabala` failed on `bad_weather_indoor`), 10 cases
+  failed with "credit balance is too low" before the agent took a step.

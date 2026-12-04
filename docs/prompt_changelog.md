@@ -78,7 +78,7 @@ An earlier v2 attempt on the OpenRouter models hit HTTP 402 (no credits) and is 
 
 ### v2 on the final code (2026-12-04)
 
-Full run, all 22 cases, prompt v2, on the frozen commit `eval-freeze-2026-12-04` (d40ec20):
+Full run, all 22 cases, prompt v2, on commit d40ec20 (the frozen commit until the follow-up fixes):
 
 | Model | Passed | AZ | EN | Cost per task |
 |-------|--------|----|----|---------------|
@@ -101,6 +101,30 @@ agent can do, advice). `other` now ends with "anything that is not about travel"
 planning a trip". The version stays `v2`, so **v2 runs before commit b8dca8b used the old intent list**. The question path
 has its own system prompt, `QUESTION_PROMPT`. `SYSTEM_PROMPT_V2` is unchanged. The `intent` description in the parse
 schema also names `question`, so a new v1 run sees it there too.
+
+---
+
+## v2 addition: change actions and targets (2026-12-04)
+
+**Why:** in a manual demo test, removing a lunch rebuilt the whole day (the total went up), and unclear
+requests were guessed instead of asked about.
+
+**What changed in `PARSE_PROMPT_V2`:** rule 5 now describes the change action (`replace` / `remove` /
+`add` / `change_hotel`) and its target (meal slot or kind of place); a new rule 6 says how to read an
+answer while a clarifying question is waiting. The final-answer prompt asks for a short summary, because
+the UI already shows the day tables. The name stays `v2`, so runs before commit fc54235 used the shorter
+rules. Everything else about a change (questions, removal, candidates) is code.
+
+Full run, all 26 cases, prompt v2, commit fc54235:
+
+| Model | Passed | AZ | EN | Cost per task |
+|-------|--------|----|----|---------------|
+| gpt-6-luna (`MODEL_SECOND`) | **24/26** | 13/14 | 11/12 | $0.0024 |
+| claude-sonnet-5-5 (`MODEL_CLAUDE`) | **25/26** | 14/14 | 11/12 | $0.0749 |
+| qwen3-235b (`MODEL_OPEN`) | **25/26** | 13/14 | 12/12 | $0.0026 |
+
+All four failures came from a check or a case, not from the prompt; see "Known failure cases" and the rerun
+of three of them in the report.
 
 ---
 

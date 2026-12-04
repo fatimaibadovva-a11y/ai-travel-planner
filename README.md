@@ -3,7 +3,7 @@
 An AI agent that turns a travel request in **Azerbaijani or English** into a day-by-day plan built from
 real data, and keeps it within the budget.
 
-> *"3 günlük Qəbələ səfəri, 2 nəfər, 400 AZN"* · *"2 days in Baku from tomorrow for 2 people, 900 AZN"*
+> *"3 günlük Qəbələ səfəri, 2 nəfər, 900 AZN"* · *"2 days in Baku from tomorrow for 2 people, 900 AZN"*
 
 - **Real weather** from Open-Meteo, with source and fetch time; days beyond the 16-day forecast are named.
 - **Questions too**: "hansı şəhərləri planlaya bilirsən?", "Şəkidə ucuz otel?", "Quba or Gabala with kids?" are
@@ -11,12 +11,15 @@ real data, and keeps it within the budget.
 - **Places from our database** (hotels, restaurants and sights in 14 cities, see [Cities](#cities); names and
   coordinates from OpenStreetMap). The plan can only use places the search tool returned.
 - **Distances from OSRM** (road distance); if OSRM is down, a straight-line estimate labelled as approximate.
-- **All maths in Python**: accommodation, meals, activities, transport, total and the budget check.
+- **All maths in Python**: accommodation, meals, activities, transport, total and the budget check. Breakfast is
+  counted as included in the hotel price (on a day trip it is priced at the city's cheapest restaurant).
 - **Budget fixing**: if the plan is over budget, the most expensive items are swapped for cheaper places of
   the same category, at most 3 rounds. If it still does not fit, the agent explains why and what to change.
 - **Bad weather**: indoor places are preferred on rainy days.
-- **Change one day** ("ikinci günü dəyiş, daha çox qapalı yerlər"): only that day changes, after you
-  approve it, and the full cost is recalculated.
+- **Change the plan in words**: remove, replace or add a place on one day, redo a day, or change the hotel
+  ("2-ci günün naharını ləğv et", "add a museum on day 3", "oteli dəyiş"). Only the target changes, after you
+  approve it, and the full cost is recalculated. If the request is not clear (which day? which item?), the
+  agent asks; a place you refused is not offered again.
 - **Safe by design**: no booking or payment, prices are always called estimates, and text from the user,
   tools or the database is treated as data, not instructions.
 
@@ -32,14 +35,14 @@ The app is a **chat** (`streamlit run app.py`, then open http://localhost:8501):
 2. **Read the plan** in the latest message: the hotel, one tab per day with the weather card and places,
    the cost table and chart, the budget check and any budget fixes. Every assistant message has an
    expandable **agent steps** list (which nodes and tools ran; no hidden reasoning, no secrets).
-3. **Change a day by typing** in the same chat box, for example *"ikinci günü dəyiş, daha çox qapalı yerlər"*
-   or *"change day 1, more museums"*. The proposed new day appears with **Approve / Reject** buttons
-   (Təsdiq et / İmtina); nothing changes until you click one. After approval only that day changes and the
-   full cost is recalculated.
+3. **Change the plan by typing** in the same chat box, for example *"ikinci günü dəyiş, daha çox qapalı yerlər"*,
+   *"remove lunch on day 2"* or *"oteli dəyiş"*. The old and the new day (or hotel) and the new total appear with
+   **Approve / Reject** buttons (Təsdiq et / İmtina); nothing changes until you click one. After approval the answer
+   shows only the changed day; the whole plan stays in a collapsed section.
 
-In the sidebar: the **language switch** (Azərbaycan dili / English) for the interface texts (the agent
-always answers in the language of your request), the **model** selector (models from `.env`), and
-**new chat**.
+Each answer is written entirely in the language of your latest message, including tables and buttons. In the
+sidebar: the **language switch** (Azərbaycan dili / English), used until the first answer, the **model** selector
+(models from `.env`), and **new chat**.
 
 | Empty chat with example requests | A plan with day tabs, weather, costs and budget check | Changing a day: Approve / Reject |
 |---|---|---|
@@ -47,17 +50,20 @@ always answers in the language of your request), the **model** selector (models 
 
 ## Results
 
-22 test cases (11 Azerbaijani, 11 English) across simple, multi-step, tight and impossible budgets, bad
+26 test cases (14 Azerbaijani, 12 English) across simple, multi-step, tight and impossible budgets, bad
 weather, day changes, missing information, unsupported requests and prompt injection, run on three models:
 
 | Model (prompt v2) | Passed | Cost per task | Average latency |
 |-------------------|--------|---------------|-----------------|
-| GPT-6 Luna (via OpenRouter), **chosen** | 22/22 | $0.0027 | 36.8 s |
-| Claude Sonnet 5.5 | 22/22 | $0.0813 | 32.4 s |
-| Qwen3 235B (open-weight, via OpenRouter) | 18/22 | $0.0043 | 59.1 s |
+| GPT-6 Luna (via OpenRouter), **used by the app** | 24/26 | $0.0024 | 25.8 s |
+| Claude Sonnet 5.5 | 25/26 | $0.0749 | 28.1 s |
+| Qwen3 235B (open-weight, via OpenRouter) | 25/26 | $0.0026 | 53.7 s |
 
-Measured on commit `550dd12` (2026-12-03), **each case once per model**, so small differences are not meaningful.
-Code changed after that commit (budget verdict, transport modes, service notes), see `docs/PROGRESS.md`.
+Measured on commit `fc54235` (2026-12-04), **each case once per model**, so a difference of one case is not
+meaningful. Every failure in these runs came from a check or a case, not from a wrong plan. The three failures of
+Luna and Qwen were fixed in `eval/` only (commit `6690f22`, same agent code) and passed when those cases alone
+were rerun; the table keeps the full runs. The Claude one (the booking check misreads a sentence about an ignored
+injection) is not fixed. Qwen's average latency includes one case of 645 s.
 
 Full metrics (tool selection, parameters, steps, latency, cost, AZ vs EN, every failed case):
 [docs/evaluation_report.md](docs/evaluation_report.md). What failed in v1 and how v2 fixed it:
@@ -104,7 +110,7 @@ These are the same keys as in `.env.example`. Never commit `.env` (it is in `.gi
 streamlit run app.py                                              # the chat app, http://localhost:8501
 pytest -q                                                         # tests, no network
 pytest -q -m live                                                 # live API smoke tests
-python eval/run_eval.py --model MODEL_CLAUDE --prompt-version v2  # evaluation (22 cases)
+python eval/run_eval.py --model MODEL_CLAUDE --prompt-version v2  # evaluation (26 cases)
 python eval/run_eval.py --model MODEL_OPEN --cases 1-10           # a subset
 python eval/report.py                                             # docs/evaluation_report.md + chart
 ```
@@ -218,6 +224,8 @@ python scripts/build_city_places.py  # → data/seed/ (same raw data, same outpu
   found with the same number of stops, not a proven minimum. A cheap restaurant may come again on another day.
 - **LLM prose can be imprecise**: numbers come from code, but the explanatory text is written by the model
   (for example it once wrote "2 nights" for a 2-day trip while the cost table correctly used 1 night).
+- **Changes by kind**: "remove the restaurants" removes every restaurant of that day (you see it before you
+  approve).
 - **Simple schedule**: places are reordered only between meals (nearest neighbour); lunch waits for 13:00 and dinner for 19:00, so a day
   can have free time, and a long morning can push lunch later. Days that end after 22:00 get a warning.
 - **Question answers are not verified by code**: the tools are limited, but "facts only from tools" is a prompt rule.
