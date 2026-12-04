@@ -141,7 +141,8 @@ same-category place (no LLM).
 Demo order (sample data kept as is; updated 2026-12-04 after the manual demo test):
 1. Main demo: "3 günlük Qəbələ səfəri, 2 nəfər, 900 AZN" → agent asks for the start date → "10 dekabrdan" →
    indoor places on the bad-weather day, the plan fits the budget (900 AZN; 400 AZN can never fit).
-2. Follow-ups on that plan: "2-ci günün naharını ləğv et" → approval card shows only day 2 (old vs new) and a lower
+2. Follow-ups on that plan (the model does not plan a lunch on every day: look at the plan and name a day that
+   shows one): "2-ci günün naharını ləğv et" → approval card shows only day 2 (old vs new) and a lower
    total → **Təsdiq et** → one line + the changed day. Then "naharı ləğv et" → the agent asks "Hansı gün? (1, 2 və
    ya 3)" → "1" → approval card → **İmtina** (nothing changes). Optionally "oteli dəyiş, başqa otel olsun" → only
    the hotel changes, with the cost impact; **İmtina** if the new hotel goes over the budget. Do not use "naharı
