@@ -50,6 +50,7 @@ TEXTS: dict[str, dict[str, Any]] = {
             "təşəkkürlər! Hazır planınız ekranda qalır."
         ),
         "approval_ready": "Yeni gün hazırdır, təsdiqinizi gözləyirəm.",
+        "approval_ready_hotel": "Yeni otel təklifi hazırdır, təsdiqinizi gözləyirəm.",
         "you_approved": "✅ Təsdiq etdim",
         "you_rejected": "❌ İmtina etdim",
         "working": "Agent işləyir…",
@@ -181,6 +182,7 @@ TEXTS: dict[str, dict[str, Any]] = {
             "trying it! Your plan stays on the screen."
         ),
         "approval_ready": "The new day is ready and waiting for your approval.",
+        "approval_ready_hotel": "The new hotel is ready and waiting for your approval.",
         "you_approved": "✅ I approve",
         "you_rejected": "❌ I reject",
         "working": "The agent is working…",
@@ -677,7 +679,9 @@ for index, message in enumerate(messages):
         elif message["content"]:
             st.markdown(message["content"])
         elif status == "needs_approval":
-            st.markdown(TM["approval_ready"])
+            pending_action = ((result or {}).get("pending_approval") or {}).get("action")
+            hotel = is_last and pending_action == "change_hotel"
+            st.markdown(TM["approval_ready_hotel" if hotel else "approval_ready"])
         show_steps(message.get("steps", []), m_lang)
         if not (is_last and result):
             continue
