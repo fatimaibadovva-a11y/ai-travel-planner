@@ -512,6 +512,58 @@ def checked_question_answer(
     return answer or (NOTES["weather_not_asked"][language] if text else text), notes
 
 
+SHORT_ANSWER_TEXT = {
+    "az": {
+        "shortened": "Mətn token limitinə görə qısaldılıb; aşağıdakı rəqəmlər kod tərəfindən "
+        "hesablanıb.",
+        "hotel": "Otel: {name} ({price}).",
+        "total": "Səfərin cəmi: {total} {currency}.",
+        "within": "Plan büdcəyə sığır, qalır: {remaining} {currency}.",
+        "estimates": "Bütün qiymətlər nümunəvi təxminlərdir.",
+    },
+    "en": {
+        "shortened": "The text was shortened because of the token limit; the numbers below are "
+        "computed by code.",
+        "hotel": "Hotel: {name} ({price}).",
+        "total": "Trip total: {total} {currency}.",
+        "within": "The plan fits the budget; remaining: {remaining} {currency}.",
+        "estimates": "All prices are sample estimates.",
+    },
+}
+
+
+def code_answer(
+    state: AgentState,
+    verdict: dict[str, Any],
+    notes: list[dict[str, Any]],
+    hotel: tuple[str, Decimal] | None,
+) -> str:
+    """The answer without the LLM: places, total and verdict, all from the state."""
+    language = state.get("language") or "en"
+    text = SHORT_ANSWER_TEXT[language]
+    data = describe_state(state)
+    plan = data["plan"]
+    lines = [text["shortened"], ""]
+    if plan.get("hotel"):
+        lines.append(text["hotel"].format(**plan["hotel"]))
+    for day in plan["days"]:
+        stops = [row["name"] for row in day["items"] if row["category"] not in NOT_PLACES]
+        lines.append(f"{day.get('header', day['date'])}: {', '.join(stops)}")
+    lines += ["", text["total"].format(total=verdict["total"], currency=verdict["currency"])]
+    if verdict["status"] == "within":
+        lines.append(text["within"].format(**verdict))
+    else:
+        lines.append(budget_message(state, verdict, language, hotel))
+    lines += [note[f"message_{language}"] for note in notes]
+    if data.get("budget_note"):
+        lines.append(data["budget_note"])
+    lines.append(text["estimates"])
+    return "\n".join(lines).strip()
+
+
+NOT_PLACES = ("leg", "free_time", "other_meals")
+
+
 def graph_config(thread_id: str, limits: Limits | None = None) -> RunnableConfig:
     """Invoke config: conversation thread (short-term memory) and the recursion limit."""
     return {
@@ -1152,7 +1204,19 @@ def build_graph(  # noqa: C901 - one closure per node keeps the wiring readable 
         if text := state.get("unavailable_city_answer"):
             return {"final_answer": text, "messages": [AIMessage(text)]}
         if out_of_tokens(state.get("tokens_used", 0)):
-            return {"limit_reached": True}  # the plan stays in the state; only the text is missing
+            if not (state.get("plan") and state.get("cost") and state.get("budget_check")):
+                return {"limit_reached": True}  # nothing usable to show
+            # The plan, its cost and the budget check exist: answer from them, without the LLM.
+            verdict = budget_verdict(state)
+            notes = service_notes(state.get("weather_status"), state.get("routing_status"))
+            hotel = cheaper_hotel(state, state.get("language", "en"))
+            text = code_answer(state, verdict, notes, hotel)
+            return {
+                "budget_verdict": verdict,
+                "service_notes": notes,
+                "final_answer": text,
+                "messages": [AIMessage(text)],
+            }
         language = state.get("language", "en")
         data = describe_state(state)
         # The fixer may have run after the last compute, so the verdict is worked out again here.

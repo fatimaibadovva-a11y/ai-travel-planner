@@ -829,18 +829,73 @@ def test_impossible_day_number_is_explained_and_changes_nothing(number: int) -> 
     assert "__interrupt__" not in state and state["plan"] == before["plan"]
 
 
-def test_final_respects_the_token_limit() -> None:
-    llm = planning_llm()
+def tokens_run_out_before_final(
+    llm: Any, language: str = "az", budget: int = 5000, fix_rounds: int = 3
+) -> dict[str, Any]:
+    llm.structured["ParsedRequest"] = [parsed(language=language, budget=budget)]
     llm.chat[1] = AIMessage(
         "READY",
+        usage_metadata={"input_tokens": 900, "output_tokens": 100, "total_tokens": 1000},
+    )
+    limits = replace(load_limits(), max_tokens_per_task=1000, max_optimization_rounds=fix_rounds)
+    return run(llm, "səfər", build_graph(llm, InMemorySaver(), lambda: TODAY, limits))
+
+
+@pytest.mark.parametrize(("language", "line"), [("az", "token limitinə"), ("en", "token limit")])
+def test_tokens_running_out_after_the_cost_gives_a_code_written_answer(
+    monkeypatch: pytest.MonkeyPatch, language: str, line: str
+) -> None:
+    llm = planning_llm(budget=5000)
+    graph_state = tokens_run_out_before_final(llm, language)
+
+    answer, total = graph_state["final_answer"], graph_state["cost"]["total"]
+    assert len(llm.chat) == 1  # the final LLM call was not made
+    assert not graph_state.get("limit_reached") and line in answer
+    sight = "Qız Qalası" if language == "az" else "Maiden Tower"
+    assert f"{total} AZN" in answer and "Four Seasons" in answer and sight in answer
+    assert "təxmin" in answer or "estimates" in answer
+    assert ("gediş-gəliş" in answer) or ("travel to and from" in answer)
+    assert graph_state["budget_verdict"]["status"] == "within"
+
+
+def test_code_written_answer_has_status_done_through_the_api(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    llm = planning_llm(budget=5000)
+    llm.chat[1] = AIMessage(
+        "READY",
+        usage_metadata={"input_tokens": 900, "output_tokens": 100, "total_tokens": 1000},
+    )
+    limits = replace(load_limits(), max_tokens_per_task=1000)
+    graph = build_graph(llm, InMemorySaver(), lambda: TODAY, limits)
+    monkeypatch.setattr(api, "get_graph", lambda *args: graph)
+
+    result = api.final_result(api.plan_trip("2 günlük Bakı səfəri", "t1"))
+
+    assert result["status"] == "done" and "token limitinə" in result["answer"]
+
+
+def test_over_budget_code_answer_keeps_the_verdict() -> None:
+    """No fix round: final is reached with an over-budget plan. (After a fixer round the cost is
+    stale, so the limit message stays there.)"""
+    state = tokens_run_out_before_final(planning_llm(budget=100), budget=100, fix_rounds=0)
+
+    assert state["budget_verdict"]["status"] == "over"
+    assert "Büdcəyə uyğun plan tapılmadı." in state["final_answer"]
+
+
+def test_no_plan_when_tokens_run_out_is_still_a_limit() -> None:
+    llm = planning_llm()
+    llm.chat[0] = AIMessage(
+        "",
+        tool_calls=llm.chat[0].tool_calls,
         usage_metadata={"input_tokens": 900, "output_tokens": 100, "total_tokens": 1000},
     )
     limits = replace(load_limits(), max_tokens_per_task=1000)
 
     state = run(llm, "səfər", build_graph(llm, InMemorySaver(), lambda: TODAY, limits))
 
-    assert state["limit_reached"] is True and "limit" in state["final_answer"]
-    assert state["plan"] is not None and len(llm.chat) == 1  # the final LLM call was not made
+    assert state["limit_reached"] is True and state.get("plan") is None
 
 
 def test_update_day_respects_the_token_limit() -> None:
