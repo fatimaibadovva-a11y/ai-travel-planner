@@ -142,9 +142,11 @@ Demo order (sample data kept as is; updated 2026-12-04 after the manual demo tes
 1. Main demo: "3 günlük Qəbələ səfəri, 2 nəfər, 900 AZN" → agent asks for the start date → "10 dekabrdan" →
    indoor places on the bad-weather day, the plan fits the budget (900 AZN; 400 AZN can never fit).
 2. Follow-ups on that plan: "2-ci günün naharını ləğv et" → approval card shows only day 2 (old vs new) and a lower
-   total → **Təsdiq et** → one line + the changed day. Then "naharı dəyiş" → the agent asks "Hansı gün? (1, 2 və
-   ya 3)" → "1" (day 2 has no lunch any more) → **İmtina** or **Təsdiq et**. Optionally "oteli dəyiş, başqa otel
-   olsun" → only the hotel changes ("daha ucuz" finds nothing when the plan already has the cheapest hotel).
+   total → **Təsdiq et** → one line + the changed day. Then "naharı ləğv et" → the agent asks "Hansı gün? (1, 2 və
+   ya 3)" → "1" → approval card → **İmtina** (nothing changes). Optionally "oteli dəyiş, başqa otel olsun" → only
+   the hotel changes, with the cost impact; **İmtina** if the new hotel goes over the budget. Do not use "naharı
+   dəyiş" here: Gabala has only 6 restaurants, so after a removed lunch no unused one is left and the agent says so
+   ("daha ucuz" for the hotel also finds nothing when the plan already has the cheapest one).
 3. Explicit over-budget step: the same Gabala request with 400 AZN → the agent explains the excess and suggests a
    bigger budget, fewer days or cheaper options (impossible-budget case).
 4. "2 günlük Bakı səfəri, 12 dekabrdan, 2 nəfər, 800 AZN. Lüks otel və yaxşı restoranlar istəyirəm." → luxury plan

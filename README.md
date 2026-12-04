@@ -224,6 +224,8 @@ python scripts/build_city_places.py  # → data/seed/ (same raw data, same outpu
   found with the same number of stops, not a proven minimum. A cheap restaurant may come again on another day.
 - **LLM prose can be imprecise**: numbers come from code, but the explanatory text is written by the model
   (for example it once wrote "2 nights" for a 2-day trip while the cost table correctly used 1 night).
+- **Small cities have few places** (Gabala: 6 restaurants), so a replacement can fail; the agent then says no
+  unused place is left and keeps the plan.
 - **Changes by kind**: "remove the restaurants" removes every restaurant of that day (you see it before you
   approve).
 - **Simple schedule**: places are reordered only between meals (nearest neighbour); lunch waits for 13:00 and dinner for 19:00, so a day
