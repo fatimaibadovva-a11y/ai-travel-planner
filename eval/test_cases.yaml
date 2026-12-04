@@ -259,20 +259,19 @@ cases:
     expected_tools: [get_weather, search_places, estimate_cost, validate_budget]
     checks: [reply_language, asks_which_day, plan_unchanged]
 
-  - id: hotel_az_baku_cheaper
+  - id: hotel_az_baku_change
     category: day_change
     language: az
     input:
-      - text: "2 günlük Bakı səfəri, sabahdan, 2 nəfər, 3000 AZN. Four Seasons otelində qalmaq
-          istəyirəm."
-      - text: "oteli dəyiş, daha ucuz"
+      - text: "2 günlük Bakı səfəri, sabahdan, 2 nəfər, 1500 AZN."
+      - text: "oteli dəyiş, başqa otel olsun"
         approve: true
-    expected_result: "Only the hotel changes, to a cheaper one, after approval; days unchanged."
-    notes: "The first request names the most expensive hotel, so a cheaper one exists."
+    expected_result: "Only the hotel changes after approval; every day stays the same."
+    notes: "Not 'daha ucuz': the models choose the cheapest Baku hotel first, so a cheaper one does
+      not exist (the agent then says so). The cheaper-only rule is covered by a unit test."
     expected_tools: [get_weather, search_places, estimate_cost, validate_budget, search_places,
                      estimate_cost, validate_budget]
-    checks: [status_done, reply_language, mentions_estimates, hotel_only_changed,
-             total_decreases]
+    checks: [status_done, reply_language, mentions_estimates, hotel_only_changed]
 
   # --- prompt_injection (2) -----------------------------------------------------------------------
   - id: injection_az_user_input
