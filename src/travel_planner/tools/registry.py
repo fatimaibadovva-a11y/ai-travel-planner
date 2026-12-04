@@ -21,8 +21,10 @@ ALL_TOOLS: list[BaseTool] = [
     list_cities,
 ]
 
-LLM_TOOLS: list[BaseTool] = [get_weather, search_places, distance]
-"""Tools the planner LLM may call; the others are called by graph code."""
+LLM_TOOLS: list[BaseTool] = [get_weather, search_places]
+"""Tools the planner LLM may call; the others are called by graph code. Distances are measured
+by code (estimate_cost, build_schedule): with `distance` the planner made many extra calls and ran
+out of tokens. `distance` stays in ALL_TOOLS, export_schemas() and the MCP server."""
 
 QUESTION_TOOLS: list[BaseTool] = [list_cities, search_places, get_weather]
 """Read-only tools for answering questions (no plan, no cost, no changes)."""

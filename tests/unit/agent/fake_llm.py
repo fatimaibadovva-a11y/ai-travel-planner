@@ -19,6 +19,7 @@ class ScriptedLLM(BaseChatModel):
     chat: list[AIMessage] = Field(default_factory=list)
     structured: dict[str, list[Any]] = Field(default_factory=dict)
     seen: list[list[BaseMessage]] = Field(default_factory=list)
+    bound_tools: list[list[str]] = Field(default_factory=list)
 
     @property
     def _llm_type(self) -> str:
@@ -37,6 +38,7 @@ class ScriptedLLM(BaseChatModel):
         return ChatResult(generations=[ChatGeneration(message=self.chat.pop(0))])
 
     def bind_tools(self, tools: Sequence[Any], **kwargs: Any) -> "ScriptedLLM":
+        self.bound_tools.append([getattr(tool, "name", str(tool)) for tool in tools])
         return self
 
     def with_structured_output(  # type: ignore[override]

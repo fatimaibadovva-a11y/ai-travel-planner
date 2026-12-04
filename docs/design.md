@@ -104,7 +104,7 @@ graph TD;
 |------|------|------|
 | `parse_request` | Orchestrator: turns the message into structured trip fields and an intent (`plan` / `update_day` / `question` / `other`) | yes, structured output |
 | `ask_user` | Asks for missing city, dates, days, travelers, budget or currency (template, AZ/EN) | no |
-| `planner` ⇄ `tools` | Planner: calls `get_weather`, `search_places`, `distance` in a tool loop | yes, tool calling |
+| `planner` ⇄ `tools` | Planner: calls `get_weather` and `search_places` in a tool loop (distances are measured by code, not by the planner) | yes, tool calling |
 | `finalize_plan` | Turns the planner's choice into a `TripPlan`; rejects place_ids not returned by `search_places`, empty days, repeated attractions, or nights without a hotel | yes, structured output; checks in code |
 | `improve_plan` | Swaps outdoor attractions on bad-weather days for unused indoor ones (`search_places`); warns if none is left. Then orders the stops between meals by nearest neighbour (haversine, also after each fixer round and for a changed day) | no |
 | `compute` | Budget role: `estimate_cost` + `validate_budget` | no |
@@ -168,7 +168,7 @@ JSONL log line (`ts, run_id, tool, args, duration_ms, status, error`).
 |------|---------|------|
 | `get_weather(city, start_date, end_date)` | LLM | Open-Meteo daily forecast, `is_bad_weather`, source, fetch time, dates beyond the 16-day horizon |
 | `search_places(city, category, indoor_outdoor, max_price, limit)` | LLM, fixer, update_day | Places from SQLite, cheapest first; explicit "no places matched" |
-| `distance(from_place_id, to_place_id)` | LLM, estimate_cost | OSRM road distance; haversine fallback labelled `approximate=True` |
+| `distance(from_place_id, to_place_id)` | estimate_cost, MCP (not the planner) | OSRM road distance; haversine fallback labelled `approximate=True` |
 | `estimate_cost(plan, travelers)` | compute | Accommodation, meals, activities, transport, total (Decimal) |
 | `validate_budget(total, budget, currency, items)` | compute | Within budget?, excess or remaining, top 3 cost items |
 | `update_trip_day(plan, day_number, new_day)` | approve | New plan where only that day differs |

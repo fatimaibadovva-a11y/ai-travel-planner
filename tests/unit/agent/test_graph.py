@@ -897,3 +897,16 @@ def test_plan_question_still_gets_the_current_plan(monkeypatch: pytest.MonkeyPat
     assert context["current_cost"]["total"]
     assert "otherwise ignore them and do not mention the plan" in rules
     assert (result["intent"], result["answer"]) == ("question", "650 AZN")
+
+
+def test_planner_is_bound_without_the_distance_tool() -> None:
+    """Distances come from code; with `distance` Qwen made 6-12 calls and hit the token limit."""
+    from travel_planner.tools.registry import ALL_TOOLS, LLM_TOOLS
+
+    llm = planning_llm()
+    build_graph(llm, InMemorySaver(), today=lambda: TODAY)
+
+    planner_tools = llm.bound_tools[0]
+    assert planner_tools == ["get_weather", "search_places"]
+    assert "distance" not in {tool.name for tool in LLM_TOOLS}
+    assert "distance" in {tool.name for tool in ALL_TOOLS}  # registry, schemas and MCP keep it

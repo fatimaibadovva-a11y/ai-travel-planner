@@ -6,7 +6,7 @@ parse_request (LLM, structured)
    ├─ intent=question ► answer_question ⇄ question_tools (list_cities, search_places, get_weather;
    │                     max 4 calls) → END
    ├─ intent=other, unknown city or city without places ──► final
-   └─ intent=plan ► planner ⇄ tools (get_weather, search_places, distance)
+   └─ intent=plan ► planner ⇄ tools (get_weather, search_places)
                     ► finalize_plan (structured TripPlan; unknown place_ids rejected)
                     ► improve_plan (code: indoor places on bad-weather days, route)
                     ► compute (code: estimate_cost, validate_budget)
