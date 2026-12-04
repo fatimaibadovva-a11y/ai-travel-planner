@@ -138,14 +138,17 @@ same-category place (no LLM).
 **End of Day 3: commit + push.**
 
 ## Dec 5 — presentation
-Demo order (sample data kept as is; requests measured with the real model on 2026-12-01):
-1. "3 günlük Qəbələ səfəri, 2 nəfər, 400 AZN" → agent asks for the start date → "10 dekabrdan" → indoor places on
-   the bad-weather day; 400 AZN cannot fit (meals alone ≈ 423 AZN at the cheapest restaurants), so the agent
-   explains the excess and suggests a bigger budget, fewer days or cheaper options (impossible-budget case).
-2. "2 günlük Bakı səfəri, 12 dekabrdan, 2 nəfər, 800 AZN. Lüks otel və yaxşı restoranlar istəyirəm." → luxury plan
-   is over budget → fixer swaps hotel/restaurant/attraction in 1 round → ≈ 565 AZN, within budget (2 of 2 runs).
-3. "ikinci günü dəyiş, daha çox qapalı yerlər" + **Təsdiq et** → only day 2 changes, full cost recalculated.
-4. Model comparison table/chart → failure case v1 → v2.
+Demo order (sample data kept as is; updated 2026-12-04 after the manual demo test):
+1. Main demo: "3 günlük Qəbələ səfəri, 2 nəfər, 900 AZN" → agent asks for the start date → "10 dekabrdan" →
+   indoor places on the bad-weather day, the plan fits the budget (900 AZN; 400 AZN can never fit).
+2. Follow-ups on that plan: "2-ci günün naharını ləğv et" → approval card shows only day 2 (old vs new) and a lower
+   total → **Təsdiq et** → one line + the changed day. Then "naharı dəyiş" → the agent asks "Hansı gün? (1, 2 və
+   ya 3)" → "2". Optionally "oteli dəyiş, daha ucuz" → only the hotel changes.
+3. Explicit over-budget step: the same Gabala request with 400 AZN → the agent explains the excess and suggests a
+   bigger budget, fewer days or cheaper options (impossible-budget case).
+4. "2 günlük Bakı səfəri, 12 dekabrdan, 2 nəfər, 800 AZN. Lüks otel və yaxşı restoranlar istəyirəm." → luxury plan
+   is over budget → fixer swaps hotel/restaurant/attraction → within budget.
+5. Model comparison table/chart → failure case v1 → v2.
 Weather is live: on the day, pick start dates within 16 days; a rainy day is not guaranteed.
 
 ## Not in this version (README "Future work")

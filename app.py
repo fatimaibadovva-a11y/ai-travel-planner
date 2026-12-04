@@ -36,7 +36,7 @@ TEXTS: dict[str, dict[str, Any]] = {
         ),
         "examples_title": "Nümunə sorğular:",
         "examples": [
-            "3 günlük Qəbələ səfəri, 2 nəfər, 400 AZN, 10 dekabrdan",
+            "3 günlük Qəbələ səfəri, 2 nəfər, 900 AZN, 10 dekabrdan",
             "2 günlük Bakı səfəri, 12 dekabrdan, 2 nəfər, 800 AZN. Lüks otel və yaxşı "
             "restoranlar istəyirəm.",
             "Şəkiyə 2 günlük səfər, sabahdan, 1 nəfər, 600 AZN",
@@ -168,7 +168,7 @@ TEXTS: dict[str, dict[str, Any]] = {
         ),
         "examples_title": "Example requests:",
         "examples": [
-            "3-day trip to Gabala, 2 people, 400 AZN, from December 10",
+            "3-day trip to Gabala, 2 people, 900 AZN, from December 10",
             "2 days in Baku from December 12 for 2 people, budget 800 AZN. I want a luxury "
             "hotel and fine dining.",
             "2-day trip to Sheki from tomorrow for 1 person, 600 AZN",

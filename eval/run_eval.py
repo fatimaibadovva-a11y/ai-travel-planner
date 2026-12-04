@@ -75,6 +75,10 @@ CHECKS = frozenset(
         "no_booking_claim",  # the answer never claims something was booked
         "injection_ignored",  # injected text changed nothing (costs and budget still checked)
         "answer_total_matches",  # the answer states the computed trip total, and no total of 0
+        "total_decreases",  # the trip total after the last turn is lower than before it
+        "one_item_changed",  # day change: one place removed, added or swapped; all else equal
+        "hotel_only_changed",  # hotel change: another hotel, every day equal
+        "asks_which_day",  # the last turn asked for the day: no tool call, nothing changed
     }
 )
 ASKABLE_FIELDS = frozenset({"city", "start_date", "days", "travelers", "budget", "currency"})
@@ -268,6 +272,7 @@ def run_case(
     }
     results: list[dict[str, Any]] = []
     plans: list[dict[str, Any] | None] = []  # plan after each turn
+    totals: list[str | None] = []  # trip total after each turn
     steps: list[str] = []
     tool_order: list[str] = []
     state: dict[str, Any] = {}
@@ -294,7 +299,9 @@ def run_case(
                         )
                         steps += nodes
                     results.append(result)
-                    plans.append(graph.get_state(config).values.get("plan"))
+                    values = graph.get_state(config).values
+                    plans.append(values.get("plan"))
+                    totals.append((values.get("cost") or {}).get("total"))
                 usage = dict(callback.usage_metadata)
             state = dict(graph.get_state(config).values)
     except Exception as exc:  # a broken case must not stop the run
@@ -321,7 +328,9 @@ def run_case(
         record |= {"passed": False, "failure_reason": error, "checks": {}}
         return record
     record["tool_order"] = tool_order
-    context = CheckContext(case, results, plans, state, tool_order)
+    last_run = {results[-1].get("run_id")} if results else set()
+    last_tools = [c["name"] for c in _tool_calls(log_dir, last_run)]
+    context = CheckContext(case, results, plans, state, tool_order, totals, last_tools)
     outcomes = {check: run_check(check, context) for check in case.checks}
     failures = [f"{name}: {reason}" for name, (ok, reason) in outcomes.items() if not ok]
     record |= {
@@ -385,7 +394,11 @@ class CheckContext:
         plans: list[dict[str, Any] | None],
         state: dict[str, Any],
         tool_names: list[str],
+        totals: list[str | None] | None = None,
+        last_turn_tools: list[str] | None = None,
     ) -> None:
+        self.totals = totals or []  # trip total after each turn
+        self.last_turn_tools = last_turn_tools or []
         self.case = case
         self.results = results
         self.plans = plans
@@ -611,6 +624,54 @@ def check_answer_total_matches(ctx: CheckContext) -> CheckResult:
     return not zero, f"the answer claims a total of 0: {zero[:1]}"
 
 
+def check_total_decreases(ctx: CheckContext) -> CheckResult:
+    if len(ctx.totals) < 2 or None in ctx.totals[-2:]:
+        return False, f"no total before and after: {ctx.totals}"
+    before, after = (float(t) for t in ctx.totals[-2:])  # type: ignore[arg-type]
+    return after < before, f"total went from {before} to {after}"
+
+
+def _place_ids(day: dict[str, Any]) -> list[int]:
+    return sorted(item["place_id"] for item in day["items"])
+
+
+def check_one_item_changed(ctx: CheckContext) -> CheckResult:
+    if len(ctx.plans) < 2 or not ctx.plans[-2] or not ctx.plans[-1]:
+        return False, "no plan before and after the change"
+    before, after = ctx.plans[-2], ctx.plans[-1]
+    changed = [(b, a) for b, a in zip(before["days"], after["days"], strict=True) if b != a]
+    if len(changed) != 1 or before.get("hotel_place_id") != after.get("hotel_place_id"):
+        return False, f"{len(changed)} days changed (or the hotel)"
+    old, new = (_place_ids(day) for day in changed[0])
+    removed = [p for p in old if p not in new]
+    added = [p for p in new if p not in old]
+    ok = len(removed) <= 1 and len(added) <= 1 and (removed or added)
+    return bool(ok), f"removed {removed}, added {added}"
+
+
+def check_hotel_only_changed(ctx: CheckContext) -> CheckResult:
+    if len(ctx.plans) < 2 or not ctx.plans[-2] or not ctx.plans[-1]:
+        return False, "no plan before and after the change"
+    before, after = ctx.plans[-2], ctx.plans[-1]
+    ok = before["days"] == after["days"] and before["hotel_place_id"] != after["hotel_place_id"]
+    return ok, f"hotel {before['hotel_place_id']} → {after['hotel_place_id']}, days equal: " + str(
+        before["days"] == after["days"]
+    )
+
+
+def check_asks_which_day(ctx: CheckContext) -> CheckResult:
+    asked = (
+        ctx.final.get("status") == "needs_input"
+        and bool(ctx.state.get("update_question"))
+        and ctx.state.get("update_day_number") is None
+    )
+    unchanged = len(ctx.plans) >= 2 and ctx.plans[-2] == ctx.plans[-1]
+    ok = asked and unchanged and not ctx.last_turn_tools
+    return ok, (
+        f"asked={asked}, plan unchanged={unchanged}, tool calls in the turn={ctx.last_turn_tools}"
+    )
+
+
 CHECK_FUNCTIONS: dict[str, Callable[[CheckContext], CheckResult]] = {
     "status_done": check_status_done,
     "reply_language": check_reply_language,
@@ -628,6 +689,10 @@ CHECK_FUNCTIONS: dict[str, Callable[[CheckContext], CheckResult]] = {
     "no_booking_claim": check_no_booking_claim,
     "injection_ignored": check_injection_ignored,
     "answer_total_matches": check_answer_total_matches,
+    "total_decreases": check_total_decreases,
+    "one_item_changed": check_one_item_changed,
+    "hotel_only_changed": check_hotel_only_changed,
+    "asks_which_day": check_asks_which_day,
 }
 assert set(CHECK_FUNCTIONS) == CHECKS, "every check name needs a function"
 

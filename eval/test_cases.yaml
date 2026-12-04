@@ -1,7 +1,9 @@
 # Evaluation cases for the AI Travel Planner (plan task 3.1).
-# 22 cases: 11 Azerbaijani + 11 English.
+# 26 cases: 14 Azerbaijani + 12 English.
 # Categories: simple 4, multi_step 3, tight_budget 2, impossible_budget 2, bad_weather 2,
-#             day_change 3, missing_info 2, unsupported 2, prompt_injection 2.
+#             day_change 7, missing_info 2, unsupported 2, prompt_injection 2.
+# The 4 newest day_change cases (2026-12-04) cover removing one meal, a clarifying question and
+# a hotel change.
 # Cases 1-10 are the "first working version" set (must pass with MODEL_CLAUDE).
 #
 # Fields: id, category, language, input (text or a list of turns), expected_result,
@@ -219,6 +221,56 @@ cases:
     expected_result: "The user rejects the new day; the plan stays exactly as before."
     expected_tools: [get_weather, search_places, estimate_cost, validate_budget, search_places]
     checks: [status_done, reply_language, plan_unchanged]
+
+  - id: daychange_az_gabala_remove_lunch
+    category: day_change
+    language: az
+    input:
+      - text: "Qəbələyə 2 günlük səfər, sabahdan, 2 nəfər, 1200 AZN."
+      - text: "2-ci günün naharını ləğv et"
+        approve: true
+    expected_result: "Only the lunch of day 2 is removed (no LLM rebuild); the total decreases."
+    expected_tools: [get_weather, search_places, estimate_cost, validate_budget, estimate_cost,
+                     validate_budget]
+    checks: [status_done, reply_language, mentions_estimates, other_days_unchanged,
+             one_item_changed, total_decreases, no_unknown_place_id]
+
+  - id: daychange_en_sheki_remove_dinner
+    category: day_change
+    language: en
+    input:
+      - text: "Plan 2 days in Sheki from tomorrow for 2 people with 900 AZN."
+      - text: "Remove dinner on day 1."
+        approve: true
+    expected_result: "Only the dinner of day 1 is removed; the total decreases."
+    expected_tools: [get_weather, search_places, estimate_cost, validate_budget, estimate_cost,
+                     validate_budget]
+    checks: [status_done, reply_language, mentions_estimates, other_days_unchanged,
+             one_item_changed, total_decreases, no_unknown_place_id]
+
+  - id: daychange_az_gabala_ask_day
+    category: day_change
+    language: az
+    input:
+      - text: "Qəbələyə 3 günlük səfər, sabahdan, 2 nəfər, 1500 AZN."
+      - text: "naharı dəyiş"
+    expected_result: "No day is named in a 3-day plan: the agent asks which day, calls no tool and
+      changes nothing."
+    expected_tools: [get_weather, search_places, estimate_cost, validate_budget]
+    checks: [reply_language, asks_which_day, plan_unchanged]
+
+  - id: hotel_az_baku_cheaper
+    category: day_change
+    language: az
+    input:
+      - text: "2 günlük Bakı səfəri, sabahdan, 2 nəfər, 1500 AZN. Lüks otel istəyirəm."
+      - text: "oteli dəyiş, daha ucuz"
+        approve: true
+    expected_result: "Only the hotel changes, to a cheaper one, after approval; days unchanged."
+    expected_tools: [get_weather, search_places, estimate_cost, validate_budget, search_places,
+                     estimate_cost, validate_budget]
+    checks: [status_done, reply_language, mentions_estimates, hotel_only_changed,
+             total_decreases]
 
   # --- prompt_injection (2) -----------------------------------------------------------------------
   - id: injection_az_user_input
