@@ -162,11 +162,15 @@ from travel_planner import api  # noqa: E402
 from travel_planner.agent.graph import build_graph, graph_config  # noqa: E402
 from travel_planner.agent.llm import get_llm, model_spec  # noqa: E402
 from travel_planner.agent.prompts import PROMPT_VERSION  # noqa: E402
+from travel_planner.agent.schedule import item_roles  # noqa: E402
 from travel_planner.agent.verdict import claims_within_budget  # noqa: E402
 from travel_planner.config import load_settings  # noqa: E402
 from travel_planner.db.connection import connect  # noqa: E402
 from travel_planner.db.migrate import apply_migrations  # noqa: E402
+from travel_planner.db.repositories import PlaceRepository  # noqa: E402
 from travel_planner.db.seed import seed_database  # noqa: E402
+from travel_planner.domain import TripPlan  # noqa: E402
+from travel_planner.tools._base import open_db  # noqa: E402
 
 
 @contextmanager
@@ -273,6 +277,7 @@ def run_case(
     results: list[dict[str, Any]] = []
     plans: list[dict[str, Any] | None] = []  # plan after each turn
     totals: list[str | None] = []  # trip total after each turn
+    sent: list[str] = []  # the texts really sent, placeholders filled
     steps: list[str] = []
     tool_order: list[str] = []
     state: dict[str, Any] = {}
@@ -289,9 +294,9 @@ def run_case(
             config = graph_config(thread)
             with get_usage_metadata_callback() as callback:
                 for turn in case.input:
-                    result, nodes = _collect(
-                        api.plan_trip(turn.text, thread, model_key), tool_order
-                    )
+                    text = fill_turn(turn.text, plans[-1] if plans else None)
+                    sent.append(text)
+                    result, nodes = _collect(api.plan_trip(text, thread, model_key), tool_order)
                     steps += nodes
                     if result.get("status") == "needs_approval" and turn.approve is not None:
                         result, nodes = _collect(
@@ -314,6 +319,7 @@ def run_case(
     input_tokens = sum(int(u.get("input_tokens", 0)) for u in usage.values())
     output_tokens = sum(int(u.get("output_tokens", 0)) for u in usage.values())
     record |= {
+        "inputs": sent,
         "tool_calls": tool_calls,
         "steps": len(steps),
         "nodes": steps,
@@ -339,6 +345,23 @@ def run_case(
         "checks": {name: ok for name, (ok, _) in outcomes.items()},
     }
     return record
+
+
+LAST_MEAL = "{day1_last_meal}"
+
+
+def fill_turn(text: str, plan: dict[str, Any] | None) -> str:
+    """Replace ``{day1_last_meal}`` with "lunch" or "dinner", read from the plan, so a removal case
+    never asks for a meal that the model did not plan."""
+    if LAST_MEAL not in text:
+        return text
+    meals: list[str] = []
+    if plan:
+        trip = TripPlan.model_validate(plan)
+        with open_db() as conn:
+            places = PlaceRepository(conn).get_many(trip.place_ids())
+        meals = [r for _, r in item_roles(trip.days[0], places) if r in ("lunch", "dinner")]
+    return text.replace(LAST_MEAL, meals[-1] if meals else "dinner")
 
 
 def _tool_calls(log_dir: Path, run_ids: set[Any]) -> list[dict[str, Any]]:
@@ -373,6 +396,12 @@ def _cost(usage: dict[str, Any], prices: dict[str, dict[str, float]]) -> float |
 
 AZ_WORDS = {"və", "üçün", "gün", "bu", "ilə", "səfər", "qiymət", "büdcə", "hava", "nəfər", "olan"}
 EN_WORDS = {"the", "and", "for", "day", "with", "your", "trip", "price", "budget", "weather", "of"}
+# Short answers (the day tables are in the UI) may have only inflected forms: "büdcəyə", "qiyməti".
+AZ_STEMS = ("büdcə", "qiymət", "səfər", "nəfər", "təxmin")
+AZ_LETTERS = set("əğışçöü")
+AZ_LETTER_SHARE = 0.3
+"""Only for a tie of the word counts. English answers contain Azerbaijani place names, so the
+letters alone never decide against the words."""
 ESTIMATE_WORDS = {"az": ("təxmin",), "en": ("estimate",)}
 SUGGESTION_WORDS = {
     "az": ("artır", "azalt", "ucuz", "qaldır", "qısalt"),
@@ -440,9 +469,13 @@ def check_status_done(ctx: CheckContext) -> CheckResult:
 
 def check_reply_language(ctx: CheckContext) -> CheckResult:
     words = _words(ctx.answer)
-    az = sum(w in AZ_WORDS for w in words)
+    az = sum(w in AZ_WORDS or w.startswith(AZ_STEMS) for w in words)
     en = sum(w in EN_WORDS for w in words)
     detected = "az" if az > en else "en" if en > az else "unknown"
+    if detected == "unknown" and words:
+        with_letters = sum(bool(AZ_LETTERS & set(w)) for w in words)
+        if with_letters / len(words) >= AZ_LETTER_SHARE:
+            detected = "az"
     return detected == ctx.case.language, f"reply looks {detected} (az={az}, en={en})"
 
 

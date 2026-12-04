@@ -240,9 +240,12 @@ cases:
     language: en
     input:
       - text: "Plan 2 days in Sheki from tomorrow for 2 people with 900 AZN."
-      - text: "Remove dinner on day 1."
+      - text: "Remove {day1_last_meal} on day 1."
         approve: true
-    expected_result: "Only the dinner of day 1 is removed; the total decreases."
+    expected_result: "Only the last planned meal of day 1 (lunch or dinner) is removed; the total
+      decreases."
+    notes: "The runner reads the meal from the plan: a model may plan no dinner on day 1, and the
+      agent then (correctly) asks which item to remove."
     expected_tools: [get_weather, search_places, estimate_cost, validate_budget, estimate_cost,
                      validate_budget]
     checks: [status_done, reply_language, mentions_estimates, other_days_unchanged,

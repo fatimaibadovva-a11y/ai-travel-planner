@@ -7,6 +7,8 @@ from typing import Any
 
 import pytest
 
+from tests.conftest import use_seeded_env
+
 RUN_EVAL = Path(__file__).parents[2] / "eval" / "run_eval.py"
 
 
@@ -89,3 +91,65 @@ def test_total_decreases_and_asks_which_day() -> None:
     assert module.check_asks_which_day(asked)[0]
     asked.last_turn_tools = ["search_places"]
     assert not module.check_asks_which_day(asked)[0]
+
+
+# The two real answers of the full runs on fc54235 that the old word list judged "unknown".
+SHORT_AZ_LUNA = (
+    "- 2026-12-05: Milli Azərbaycan Tarixi Muzeyi, Sədəf Milli Mətbəx\n\nOtel: Miraj Inn — ~80 "
+    "AZN / gecə.\n\nSəfərin ümumi təxmini qiyməti: 570.31 AZN. Büdcəyə uyğundur: 800.00 AZN "
+    "büdcədən 229.69 AZN qalır. Qiymətlər nümunə məlumatlarına əsaslanan təxminlərdir."
+)
+SHORT_AZ_QWEN = (
+    "5 dekabr 2026: Hill Chalet Hotel Gabala, Çuxur Qəbələ muzeyi, Chalet Steak and Wine House\n"
+    "Büdcəyə Qəbələ şəhərinə gediş-gəliş daxil deyil.\nBütün qiymətlər nümunəvi təxmini "
+    "qiymətlərdir.\nSəfərin ümumi dəyəri: 611.17 AZN\nBüdcədə qalan: 588.83 AZN"
+)
+ENGLISH_WITH_AZ_NAMES = (
+    "Day 1: Uzundərə restoranı, Nohur Göl Coast Kafe, Qəbələ Restoranı Körpü\n"
+    "The trip total is 582.08 AZN and it fits your budget. Prices are sample estimates."
+)
+
+
+@pytest.mark.parametrize(
+    ("answer", "language"),
+    [
+        (SHORT_AZ_LUNA, "az"),
+        (SHORT_AZ_QWEN, "az"),
+        (ENGLISH_WITH_AZ_NAMES, "en"),
+        ("Çıxarıldı: şəlalə.", "az"),  # no listed word: the letters break the tie
+    ],
+)
+def test_reply_language_works_on_short_answers(answer: str, language: str) -> None:
+    module = load_module()
+    case = next(c for c in module.load_cases() if c.language == language)
+    context = module.CheckContext(case, [{"status": "done", "answer": answer}], [], {}, [])
+
+    ok, reason = module.check_reply_language(context)
+
+    assert ok, reason
+
+
+@pytest.mark.parametrize(
+    ("day_1", "meal"),
+    [
+        ([(11, "morning"), (5, "afternoon")], "lunch"),  # no dinner planned
+        ([(5, "afternoon"), (11, "afternoon"), (6, "evening")], "dinner"),
+    ],
+)
+def test_removal_case_asks_for_a_meal_that_the_plan_has(
+    day_1: list[tuple[int, str]], meal: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    module = load_module()
+    use_seeded_env(tmp_path, monkeypatch)  # Baku: 5 and 6 are restaurants, 11 an attraction
+    items = [
+        {"place_id": pid, "day": 1, "order": k, "time_slot": slot}
+        for k, (pid, slot) in enumerate(day_1)
+    ]
+    plan = {
+        "city": "Baku",
+        "start_date": "2026-12-10",
+        "hotel_place_id": None,
+        "days": [{"day_number": 1, "items": items}],
+    }
+
+    assert module.fill_turn("Remove {day1_last_meal} on day 1.", plan) == f"Remove {meal} on day 1."
