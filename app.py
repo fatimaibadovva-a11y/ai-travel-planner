@@ -363,7 +363,7 @@ def prepare_database() -> bool:
 
 prepare_database()
 
-AVATARS = {"user": "🧑", "assistant": "🧳"}
+AVATARS = {"user": "✈️", "assistant": "🧳"}
 
 
 def send(events: Iterator[dict[str, Any]], user_text: str, lang: str) -> None:
