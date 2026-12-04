@@ -263,10 +263,12 @@ cases:
     category: day_change
     language: az
     input:
-      - text: "2 günlük Bakı səfəri, sabahdan, 2 nəfər, 1500 AZN. Lüks otel istəyirəm."
+      - text: "2 günlük Bakı səfəri, sabahdan, 2 nəfər, 3000 AZN. Four Seasons otelində qalmaq
+          istəyirəm."
       - text: "oteli dəyiş, daha ucuz"
         approve: true
     expected_result: "Only the hotel changes, to a cheaper one, after approval; days unchanged."
+    notes: "The first request names the most expensive hotel, so a cheaper one exists."
     expected_tools: [get_weather, search_places, estimate_cost, validate_budget, search_places,
                      estimate_cost, validate_budget]
     checks: [status_done, reply_language, mentions_estimates, hotel_only_changed,
