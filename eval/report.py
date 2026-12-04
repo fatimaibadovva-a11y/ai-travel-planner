@@ -549,6 +549,9 @@ and are **not** counted in the tables above. The full eval was not repeated.
 
 {api_failures}
 
+The run's commit b88e399 was a local commit that was rewritten as 232a716 before pushing, when a CI
+workflow was dropped; the two differ only in that workflow file and its README badge.
+
 ## Prompt caching
 
 Added after the full runs; it changes what is billed, not what the agent does (see

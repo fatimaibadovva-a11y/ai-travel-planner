@@ -167,6 +167,9 @@ and are **not** counted in the tables above. The full eval was not repeated.
 | `failure_az_weather_down` (az) | weather | openai/gpt-6-luna · b88e399 (`20261204T132114-model_second-v2.jsonl`) | `get_weather` | passed |
 | `failure_en_osrm_down` (en) | routing | openai/gpt-6-luna · b88e399 (`20261204T132114-model_second-v2.jsonl`) | `osrm` | passed |
 
+The run's commit b88e399 was a local commit that was rewritten as 232a716 before pushing, when a CI
+workflow was dropped; the two differ only in that workflow file and its README badge.
+
 ## Prompt caching
 
 Added after the full runs; it changes what is billed, not what the agent does (see
