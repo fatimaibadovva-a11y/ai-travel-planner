@@ -641,6 +641,8 @@ for index, message in enumerate(messages):
         if not (is_last and result):
             continue
         data: dict[str, Any] = result.get("data") or {}
+        if day_error := result.get("day_change_error"):
+            st.warning(day_error[lang])
         if result["status"] == "needs_approval":
             pending = result.get("pending_approval") or {}
             day_number = pending.get("day_number") or 0

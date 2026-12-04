@@ -25,6 +25,7 @@ from langgraph.types import Command
 from tests.conftest import METEO, OSRM, use_seeded_env
 from tests.unit.agent.fake_llm import ScriptedLLM, tool_call
 from travel_planner import api
+from travel_planner.agent import graph as graph_module
 from travel_planner.agent.graph import (
     FIELD_LABELS,
     DayChoice,
@@ -38,6 +39,7 @@ from travel_planner.agent.state import TripInfo
 from travel_planner.db.connection import connect
 from travel_planner.db.repositories import CityRepository
 from travel_planner.domain import TripPlan
+from travel_planner.tools.places import search_places as real_search_places
 
 TODAY = date.today()
 START = TODAY + timedelta(days=1)
@@ -965,3 +967,66 @@ def test_planner_is_bound_without_the_distance_tool() -> None:
     assert planner_tools == ["get_weather", "search_places"]
     assert "distance" not in {tool.name for tool in LLM_TOOLS}
     assert "distance" in {tool.name for tool in ALL_TOOLS}  # registry, schemas and MCP keep it
+
+
+def test_places_of_other_days_never_reach_the_day_change_model() -> None:
+    before, state = change_day_2(items((13, "morning"), (5, "evening")))
+
+    day_1 = {i["place_id"] for i in before["plan"]["days"][0]["items"]}
+    request = next(
+        str(m.content)
+        for call in reversed(state["_seen"])
+        for m in call
+        if "Choose 2-4 items" in str(m.content)
+    )
+    candidates = json.loads(request.split("candidates only: ")[1])
+    assert candidates and not day_1 & {c["place_id"] for c in candidates}
+    assert "from other days" not in request  # no list of other-day ids either
+
+
+class _OnlyTheseSearch:
+    """search_places that returns only the given place_ids."""
+
+    def __init__(self, keep: set[int]) -> None:
+        self.keep = keep
+
+    def invoke(self, args: dict[str, Any]) -> dict[str, Any]:
+        result = real_search_places.invoke(args)
+        return {**result, "places": [p for p in result["places"] if p["place_id"] in self.keep]}
+
+
+def test_too_few_candidates_fail_without_a_model_call(monkeypatch: pytest.MonkeyPatch) -> None:
+    llm = planning_llm()
+    graph = build_graph(llm, InMemorySaver(), today=lambda: TODAY)
+    before = run(llm, "2 günlük Bakı səfəri", graph)
+    day_1 = {i["place_id"] for i in before["plan"]["days"][0]["items"]}
+    monkeypatch.setattr(graph_module, "search_places", _OnlyTheseSearch(day_1))  # all taken
+    llm.structured["ParsedRequest"] = [parsed(intent="update_day", update_day_number=2)]
+    llm.chat.append(AIMessage("NO CHANGE"))
+    monkeypatch.setattr(api, "get_graph", lambda *args: graph)
+    calls_before = len(llm.seen)
+
+    result = api.final_result(api.plan_trip("ikinci günü dəyiş", "t1"))
+
+    assert "DayChoice" not in str(llm.seen[calls_before:])  # parse and final only
+    assert len(llm.seen) - calls_before == 2
+    assert result["day_change_error"]["az"].startswith("Gün 2 dəyişdirilə bilmədi")
+    after = graph.get_state({"configurable": {"thread_id": "t1"}}).values["plan"]
+    assert after == before["plan"] and result["status"] == "done"
+
+
+def test_day_change_failure_is_in_the_result_and_shown_as_a_warning(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    llm = planning_llm()
+    graph = build_graph(llm, InMemorySaver(), today=lambda: TODAY)
+    run(llm, "2 günlük Bakı səfəri", graph)
+    llm.structured["ParsedRequest"] = [parsed(intent="update_day", update_day_number=2)]
+    llm.structured["DayChoice"] = [{"items": items((12, "afternoon"), (8, "evening"))}] * 2
+    llm.chat.append(AIMessage("NO CHANGE"))
+    monkeypatch.setattr(api, "get_graph", lambda *args: graph)
+
+    result = api.final_result(api.plan_trip("ikinci günü dəyiş", "t1"))
+
+    assert result["day_change_error"]["en"].startswith("Could not change day 2")
+    assert "same places" in result["day_change_error"]["en"]

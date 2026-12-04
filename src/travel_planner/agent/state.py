@@ -59,6 +59,7 @@ class AgentState(TypedDict, total=False):
     weather_log: list[str]  # outdoor → indoor swaps on bad-weather days
     update_day_number: int | None
     update_instructions: str | None
+    day_change_error: dict[str, str] | None  # why a day change failed, {"az": ..., "en": ...}
     pending_day: dict[str, Any] | None  # DayPlan waiting for approval
     update_approved: bool | None
     tool_calls: int

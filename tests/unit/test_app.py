@@ -350,6 +350,17 @@ def test_plan_with_a_real_forecast_renders_down_to_the_cost_table(status: str) -
     assert ("Büdcə / Artıq xərc" in set(cost_table["kateqoriya"])) is (status == "over_budget")
 
 
+def test_day_change_error_is_a_warning_in_the_interface_language() -> None:
+    app = AppTest.from_file(str(APP), default_timeout=60)
+    app.session_state["messages"] = MESSAGES
+    error = {"az": "Gün 2 dəyişdirilə bilmədi.", "en": "Could not change day 2."}
+    app.session_state["result"] = {**RESULT, "intent": "update_day", "day_change_error": error}
+    app.run()
+
+    assert not app.exception and app.warning[0].value == "Gün 2 dəyişdirilə bilmədi."
+    assert app.tabs  # the unchanged plan is still shown
+
+
 # --- online demo ---------------------------------------------------------------------------------
 
 
