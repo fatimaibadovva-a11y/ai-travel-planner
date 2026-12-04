@@ -420,6 +420,8 @@ def send(events: Iterator[dict[str, Any]], user_text: str, lang: str) -> None:
             "steps": steps,
             "status": result["status"],
             "lang": result.get("language") or lang,
+            # What waits for approval: the intro line of this message must not change later.
+            "action": (result.get("pending_approval") or {}).get("action"),
         }
     )
     st.session_state.result = result
@@ -679,8 +681,7 @@ for index, message in enumerate(messages):
         elif message["content"]:
             st.markdown(message["content"])
         elif status == "needs_approval":
-            pending_action = ((result or {}).get("pending_approval") or {}).get("action")
-            hotel = is_last and pending_action == "change_hotel"
+            hotel = message.get("action") == "change_hotel"
             st.markdown(TM["approval_ready_hotel" if hotel else "approval_ready"])
         show_steps(message.get("steps", []), m_lang)
         if not (is_last and result):

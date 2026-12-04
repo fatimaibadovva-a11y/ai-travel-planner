@@ -562,8 +562,9 @@ def test_a_hotel_change_card_talks_about_the_hotel_not_a_new_day() -> None:
     app.session_state["ui_lang"] = "az"
     app.session_state["messages"] = [
         {"role": "user", "content": "oteli dəyiş"},
-        {"role": "assistant", "content": "", "steps": [], "status": "needs_approval", "lang": "az"},
-    ]
+        {"role": "assistant", "content": "", "steps": [], "status": "needs_approval", "lang": "az",
+         "action": "change_hotel"},
+    ]  # fmt: skip
     turn = approval_turn("az")
     turn["pending_approval"].update(
         action="change_hotel", old_day=["Karvan Motel"], new_day=["Hill Chalet Hotel Gabala"]
@@ -575,3 +576,29 @@ def test_a_hotel_change_card_talks_about_the_hotel_not_a_new_day() -> None:
     shown = rendered_text(app)
     assert "Yeni otel təklifi hazırdır" in shown and "Yeni otel:" in shown
     assert "Yeni gün hazırdır" not in shown
+
+
+@pytest.mark.parametrize("button", ["Təsdiq et", "İmtina"])
+def test_the_hotel_intro_line_stays_after_the_user_answers(
+    monkeypatch: pytest.MonkeyPatch, button: str
+) -> None:
+    turn = approval_turn("az")
+    turn["pending_approval"].update(
+        action="change_hotel", old_day=["Karvan Motel"], new_day=["Hill Chalet Hotel Gabala"]
+    )
+    answered = {**RESULT, "language": "az", "answer": "Hazırdır.", "result_kind": "text"}
+    monkeypatch.setattr(api, "plan_trip", lambda *args: iter([{"type": "result", "result": turn}]))
+    monkeypatch.setattr(
+        api, "approve_update", lambda *args: iter([{"type": "result", "result": answered}])
+    )
+    app = AppTest.from_file(str(APP), default_timeout=60)
+    app.session_state["ui_lang"] = "az"
+    app.run()
+    app.chat_input[0].set_value("oteli dəyiş").run()
+
+    next(b for b in app.button if b.label == button).click().run()
+
+    assert not app.exception
+    shown = rendered_text(app)
+    assert "Hazırdır." in shown
+    assert "Yeni otel təklifi hazırdır" in shown and "Yeni gün hazırdır" not in shown
