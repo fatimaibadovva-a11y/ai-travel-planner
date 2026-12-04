@@ -176,7 +176,8 @@ ALLOWED_MODELS = ""             # e.g. "MODEL_CLAUDE"; then also set MODEL_CLAUD
 
 Every other key of `.env.example` is optional here because it has a default in `config.py`. Dependencies come from
 `requirements.txt` (runtime only, no dev tools), with exact versions from `constraints.txt`. After a change in either
-file or in the secrets, reboot the app. On the first start the app creates and seeds the database.
+file or in the secrets, reboot the app. Reboot it also after a push that changes `src/`: the running process can
+keep the old package while `app.py` is already new (seen on 2026-12-04). On the first start the app creates and seeds the database.
 
 **Cost protection.** The password, the request limit and the cheap default model only slow misuse down: a page reload
 starts a new session with a new limit. **Set a spend or credit limit on every provider key in the provider's console**
@@ -226,6 +227,8 @@ python scripts/build_city_places.py  # → data/seed/ (same raw data, same outpu
   (for example it once wrote "2 nights" for a 2-day trip while the cost table correctly used 1 night).
 - **Small cities have few places** (Gabala: 6 restaurants), so a replacement can fail; the agent then says no
   unused place is left and keeps the plan.
+- **Breakfast is the first meal without a restaurant**: if a day already starts at a restaurant, the missing lunch is
+  the one counted as included, so that day's meals are underestimated.
 - **Changes by kind**: "remove the restaurants" removes every restaurant of that day (you see it before you
   approve).
 - **Simple schedule**: places are reordered only between meals (nearest neighbour); lunch waits for 13:00 and dinner for 19:00, so a day
